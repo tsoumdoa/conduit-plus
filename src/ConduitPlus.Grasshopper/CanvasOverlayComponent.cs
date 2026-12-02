@@ -97,11 +97,7 @@ public sealed class CanvasOverlayComponent : PreviewDisplayComponent, ICanvasOve
         if (_scope?.Lease.Token != token || _scope?.IsValid == false)
         {
             DetachScope();
-            if (token is not null && OnPingDocument() is { } document)
-            {
-                _scope = ScopeBroker.ForDocument(document).Attach(token, this, _ => Refresh(), selectionOutput: true);
-                _scope.Invalidated += ScopeInvalidated; _scope.ActivityChanged += ScopeActivity;
-            }
+            _scope = ScopeBroker.AttachDisplay(token, this, _ => Refresh(), ScopeInvalidated, ScopeActivity);
         }
         State.Bind(_scope, InstanceGuid, _scopeValid);
         State.ReplaceCards(cards);
@@ -124,11 +120,7 @@ public sealed class CanvasOverlayComponent : PreviewDisplayComponent, ICanvasOve
         CanvasOverlayHost.Invalidate(true);
     }
     private void ScopeActivity(bool active) { State.CancelHover(); if (active) Refresh(); else CanvasOverlayHost.Invalidate(true); }
-    private void DetachScope()
-    {
-        if (_scope is not { } scope) return;
-        scope.Invalidated -= ScopeInvalidated; scope.ActivityChanged -= ScopeActivity; scope.Dispose(); _scope = null;
-    }
+    private void DetachScope() => ScopeBinding.DetachDisplay(ref _scope, ScopeInvalidated, ScopeActivity);
     private void PrivateChanged(InteractionChange change)
     {
         if (_scope is not null || !_scopeValid || !_active) return;

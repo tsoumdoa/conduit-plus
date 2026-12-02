@@ -782,12 +782,7 @@ public sealed class OverlayComponent : PreviewDisplayComponent
             if (scope.BeginPublication() is { } ticket) scope.Stage(ticket, null);
         }
     }
-    private void DetachScope()
-    {
-        if (_scope is not { } scope) return;
-        scope.Invalidated -= ScopeInvalidated; scope.ActivityChanged -= ScopeActivity;
-        scope.Dispose(); _scope = null;
-    }
+    private void DetachScope() => ScopeBinding.DetachDisplay(ref _scope, ScopeInvalidated, ScopeActivity);
     private void ScopeInvalidated()
     {
         _scopeValid = false; _pending = null; _lastPublish = null; _publishScheduled = false; _generation++;
@@ -841,14 +836,10 @@ public sealed class OverlayComponent : PreviewDisplayComponent
             _interactionSolve = false; _pending = null;
             _events.Clear();
             OverlayManager.Remove(InstanceGuid);
-            if (token is not null && OnPingDocument() is { } document)
-            {
-                _scope = ScopeBroker.ForDocument(document).Attach(token, this,
-                    snapshot => { OverlayManager.RefreshDomain(InstanceGuid); if (!ReferenceEquals(_diagnosticMembership, snapshot.Membership)) RefreshLinkDiagnostics(snapshot.Membership); }, selectionOutput: true, eventsOutput: true);
-                _scope.Invalidated += ScopeInvalidated;
-                _scope.ActivityChanged += ScopeActivity;
-                _scope.OutputRefreshRequested += () => _interactionSolve = true;
-            }
+            _scope = ScopeBroker.AttachDisplay(token, this,
+                snapshot => { OverlayManager.RefreshDomain(InstanceGuid); if (!ReferenceEquals(_diagnosticMembership, snapshot.Membership)) RefreshLinkDiagnostics(snapshot.Membership); },
+                ScopeInvalidated, ScopeActivity, eventsOutput: true);
+            if (_scope is not null) _scope.OutputRefreshRequested += () => _interactionSolve = true;
             _generation++;
         }
         double sizeValue = 1;

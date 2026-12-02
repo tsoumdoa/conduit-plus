@@ -72,6 +72,17 @@ public sealed class ScopeBroker : IDisposable
         return binding;
     }
 
+    internal static ScopeBinding? AttachDisplay(ScopeToken? token, GH_Component owner,
+        Action<BrushDomainSnapshot> snapshotChanged, Action invalidated, Action<bool> activityChanged,
+        bool eventsOutput = false)
+    {
+        if (token is not { } scope || owner.OnPingDocument() is not { } document) return null;
+        var binding = ForDocument(document).Attach(scope, owner, snapshotChanged, selectionOutput: true, eventsOutput: eventsOutput);
+        binding.Invalidated += invalidated;
+        binding.ActivityChanged += activityChanged;
+        return binding;
+    }
+
     internal void VerifyThread()
     {
         if (Environment.CurrentManagedThreadId != _threadId)
@@ -288,6 +299,16 @@ public sealed class ScopeBinding : IDisposable, IBrushBinding
         _broker.VerifyThread(); InteractionEnabled = enabled; Domain.SetEnabled(Lease, enabled);
         if (enabled) _broker.RefreshEnabledOutputs(this);
     }
+    internal static void DetachDisplay(ref ScopeBinding? binding, Action invalidated, Action<bool> activityChanged)
+    {
+        if (binding is not { } scope) return;
+        // An intentional detach must not run the departing display's scope-loss callback.
+        scope.Invalidated -= invalidated;
+        scope.ActivityChanged -= activityChanged;
+        scope.Dispose();
+        binding = null;
+    }
+
     public void Dispose()
     {
         _broker.VerifyThread();
