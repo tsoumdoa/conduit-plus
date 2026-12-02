@@ -122,12 +122,7 @@ public sealed class CanvasCardComponent : GH_Component
         if (_scope?.Lease.Token != token || _scope?.IsValid == false)
         {
             DetachScope();
-            if (token is not null && OnPingDocument() is { } document)
-            {
-                _scope = ScopeBroker.ForDocument(document).Attach(token, this, _ => RefreshScope(), selectionOutput: true);
-                _scope.Invalidated += ScopeInvalidated;
-                _scope.ActivityChanged += ScopeActivity;
-            }
+            _scope = ScopeBroker.AttachDisplay(token, this, _ => RefreshScope(), ScopeInvalidated, ScopeActivity);
         }
         State.Bind(_scope, InstanceGuid, _scopeValid);
         var attributes = Attributes as CanvasCardAttributes;
@@ -159,12 +154,7 @@ public sealed class CanvasCardComponent : GH_Component
         State.Refresh();
         (Attributes as CanvasCardAttributes)?.RequestDisplay();
     }
-    private void DetachScope()
-    {
-        if (_scope is not { } scope) return;
-        scope.Invalidated -= ScopeInvalidated; scope.ActivityChanged -= ScopeActivity;
-        scope.Dispose(); _scope = null;
-    }
+    private void DetachScope() => ScopeBinding.DetachDisplay(ref _scope, ScopeInvalidated, ScopeActivity);
     private void ScopeInvalidated()
     {
         _scopeValid = false;
