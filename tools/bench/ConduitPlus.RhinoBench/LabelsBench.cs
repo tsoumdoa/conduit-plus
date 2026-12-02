@@ -9,6 +9,7 @@ using Grasshopper.Kernel.Parameters;
 using Grasshopper.Kernel.Types;
 using Rhino;
 using Rhino.Display;
+using ObjectColorSource = Rhino.DocObjects.ObjectColorSource;
 using Rhino.Geometry;
 
 namespace ConduitPlus.Rhino;
@@ -54,11 +55,15 @@ internal static class LabelsBench
         points.PersistentData.Append(new GH_Point(view.MainViewport.CameraTarget));
         var link = new LinkComponent();
         var labels = new LabelsComponent();
+        Check(!labels.IsBakeCapable, "Unsolved Labels cannot bake");
         var overlay = new OverlayComponent();
         foreach (var obj in new IGH_DocumentObject[] { points, link, labels, overlay }) gh.AddObject(obj, false);
         link.Params.Input[0].AddSource(points);
         labels.Params.Input[0].AddSource(link.Params.Output[0]);
         ((Param_String)labels.Params.Input[2]).PersistentData.Append(new GH_String("Explicit caption"));
+        ((Param_String)labels.Params.Input[4]).PersistentData.Append(new GH_String("Short"));
+        var swatch = Color.Coral;
+        ((Param_Colour)labels.Params.Input[5]).PersistentData.Append(new GH_Colour(swatch));
         overlay.Params.Input[1].AddSource(link.Params.Output[0]);
         Check(!overlay.ShowLinkKeys, "Show Link keys starts off");
         overlay.ToggleLinkKeys();
@@ -70,6 +75,26 @@ internal static class LabelsBench
         overlay = gh.Objects.OfType<OverlayComponent>().Single();
         Check(overlay.ShowLinkKeys, "Show Link keys is redoable");
         gh.NewSolution(false);
+        using (var bakeDoc = RhinoDoc.CreateHeadless(null))
+        {
+            var layerIndex = bakeDoc.Layers.Add("Baked labels", Color.Blue);
+            using var attributes = bakeDoc.CreateDefaultAttributes();
+            attributes.LayerIndex = layerIndex;
+            attributes.Name = "Original";
+            attributes.ColorSource = ObjectColorSource.ColorFromLayer;
+            var ids = new List<Guid>();
+            IGH_BakeAwareObject bake = labels;
+            Check(bake.IsBakeCapable, "Solved Labels can bake");
+            bake.BakeGeometry(bakeDoc, attributes, ids);
+            var baked = bakeDoc.Objects.FindId(ids.Single());
+            Check(baked?.Geometry is TextDot bakedDot && bakedDot.Text == "Explicit caption" &&
+                bakedDot.Point == view.MainViewport.CameraTarget, "Baked dot uses full text and the Link anchor");
+            Check(baked!.Attributes.Name == "1" && baked.Attributes.LayerIndex == layerIndex &&
+                baked.Attributes.ColorSource == ObjectColorSource.ColorFromObject &&
+                baked.Attributes.ObjectColor.ToArgb() == swatch.ToArgb(), "Baked dot keeps the layer and uses the key and swatch");
+            Check(attributes.Name == "Original" && attributes.ColorSource == ObjectColorSource.ColorFromLayer,
+                "Bake leaves caller attributes intact");
+        }
         var session = OverlayManager.Get(doc, view, overlay.InstanceGuid);
         Check(session.Cards.Length == 0 && session.InspectLabels().Single().Anchor.Style.Text == "1", "Labels-only automatic publication");
 

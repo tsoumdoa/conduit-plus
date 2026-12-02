@@ -3,12 +3,15 @@ using ConduitPlus.Core;
 using ConduitPlus.Rhino;
 using Grasshopper.Kernel;
 using Grasshopper.Kernel.Types;
+using Rhino;
+using Rhino.DocObjects;
 using Rhino.Geometry;
 
 namespace ConduitPlus.Grasshopper;
 
-public sealed class LabelsComponent() : GH_Component("Labels", "Labels", "Describe viewport labels for an Overlay", "Conduit+", "Display")
+public sealed class LabelsComponent() : GH_Component("Labels", "Labels", "Describe viewport labels for an Overlay", "Conduit+", "Display"), IGH_BakeAwareObject
 {
+    private readonly List<LabelAnchor> _anchors = [];
     private Bitmap? _icon;
     public override Guid ComponentGuid => new("3ab043c9-1e34-4181-9296-44fea8130e44");
     protected override Bitmap Icon => _icon ??= ConduitIcons.Create(ComponentIcon.Labels);
@@ -27,6 +30,41 @@ public sealed class LabelsComponent() : GH_Component("Labels", "Labels", "Descri
 
     protected override void RegisterOutputParams(GH_OutputParamManager p) =>
         p.AddGenericParameter("Labels", "L", "Connect to Overlay Labels", GH_ParamAccess.item);
+
+    public override bool IsBakeCapable => _anchors.Count > 0;
+
+    public override void BakeGeometry(RhinoDoc doc, List<Guid> obj_ids) =>
+        BakeGeometry(doc, doc.CreateDefaultAttributes(), obj_ids);
+
+    public override void BakeGeometry(RhinoDoc doc, ObjectAttributes att, List<Guid> obj_ids)
+    {
+        att ??= doc.CreateDefaultAttributes();
+        foreach (var anchor in _anchors)
+        {
+            var key = anchor.Style.Key ?? anchor.LinkKey;
+            var attributes = att;
+            if (key is not null || anchor.Style.Swatch.HasValue)
+            {
+                attributes = att.Duplicate();
+                if (key is not null) attributes.Name = key;
+                if (anchor.Style.Swatch is int swatch)
+                {
+                    attributes.ObjectColor = Color.FromArgb(swatch);
+                    attributes.ColorSource = ObjectColorSource.ColorFromObject;
+                }
+            }
+
+            using var dot = new TextDot(anchor.Style.Text, anchor.Point);
+            var id = doc.Objects.AddTextDot(dot, attributes);
+            if (id != Guid.Empty) obj_ids.Add(id);
+        }
+    }
+
+    protected override void BeforeSolveInstance()
+    {
+        _anchors.Clear();
+        base.BeforeSolveInstance();
+    }
 
     protected override void SolveInstance(IGH_DataAccess da)
     {
@@ -52,6 +90,7 @@ public sealed class LabelsComponent() : GH_Component("Labels", "Labels", "Descri
                 new LabelSpec(source, null, points.Select((p, i) => new LabelAnchor(source, null, i, p.Value, styles[i])).ToArray(), []);
             foreach (var remark in spec.Remarks) AddRuntimeMessage(GH_RuntimeMessageLevel.Remark, $"Path {source.Path}: {remark}");
             da.SetData(0, new GH_ObjectWrapper(spec));
+            _anchors.AddRange(spec.Anchors);
         }
         catch (ArgumentException ex) { AddRuntimeMessage(GH_RuntimeMessageLevel.Error, ex.Message); }
 

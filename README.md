@@ -209,6 +209,9 @@ Overlay's **Labels** input. **Labels** takes either a **Link** with optional
 and placement order. A styled specification takes precedence over automatic
 labels for the same Link. See [room-areas.gh](examples/room-areas.gh) for
 swatches driven by Colour Scale.
+To keep labels in the Rhino file, right-click **Labels** and choose **Bake…**.
+Each label becomes a Text Dot with its full text and swatch colour, named by its
+key. Baked dots are static: no layout, occlusion, hover or selection.
 
 Labels avoid cards and nearby labels, falling back to short text, dots or
 suppression. Filled Rhino geometry and shaded Grasshopper preview can hide
