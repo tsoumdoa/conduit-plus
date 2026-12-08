@@ -10,7 +10,7 @@ public sealed class GroupPresentationTests
     private static CardSpec Group(CardKind kind) => new()
     {
         Id = "group", Kind = kind, Title = "Bedrooms", Value = "2", Keys = ["bedrooms"],
-        Labels = ["Bedrooms"], Values = [2], Colors = ["#638AD2"],
+        Labels = ["Bedrooms"], Values = [2], Colors = kind == CardKind.Metric ? [] : ["#638AD2"],
         Groups = GroupInputs.Create(["bedrooms"], 1, true, [new("{0;3}", ["R2", "R1", "R1"])])
     };
 

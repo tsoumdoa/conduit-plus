@@ -39,8 +39,13 @@ public static class BarPresentation
         BarGoodWhen.Within => threshold > 0 && value >= -threshold && value <= threshold,
         _ => value <= threshold
     };
-    public static string Color(CardSpec c, Theme t, int index) => c.Colors.Length > index ? c.Colors[index] :
+    /// <summary>Explicit colours (one broadcast to every bar, or one per bar), then a wired Scale, then good/bad, then neutral data.</summary>
+    public static string Color(CardSpec c, Theme t, int index) =>
+        c.Colors.Length == 1 ? c.Colors[0] : c.Colors.Length > index ? c.Colors[index] :
+        c.Mapping is { } mapping ? mapping.ColourAt(c.Values[index]) :
         !UsesThreshold(c) ? t.Data : IsGood(c.Values[index]!.Value, c.Threshold, c.GoodWhen) ? t.Good : t.Bad;
+    /// <summary>True when bars take a colour from Colours or a Scale rather than the threshold split.</summary>
+    public static bool HasExplicitColour(CardSpec c) => c.Colors.Length > 0 || c.Mapping is not null;
 
     /// <summary>Original leaves data untouched. Sorted modes are stable, with missing values last in either direction.</summary>
     public static int[] Order(CardSpec c)

@@ -48,7 +48,8 @@ public static class Tooltip
         if (c.Kind == CardKind.Bar && value.HasValue && c.HasThreshold && c.Threshold > 0)
             lines.Add(((c.GoodWhen == BarGoodWhen.Within ? Math.Abs(value.Value) : value.Value) / c.Threshold * 100).ToString("0.###", CultureInfo.InvariantCulture) + "% of threshold");
         if (c.Kind == CardKind.Bar && c.GoodWhen == BarGoodWhen.Within)
-            lines.Add(BarPresentation.ThresholdWarning(c) ?? "Within ±Threshold is good; the part beyond it is marked.");
+            lines.Add(BarPresentation.ThresholdWarning(c) ?? (BarPresentation.HasExplicitColour(c)
+                ? "Within ±Threshold is good." : "Within ±Threshold is good; the part beyond it is marked."));
         if (c.Kind == CardKind.Bar && !string.IsNullOrEmpty(label) && key != label) lines.Add(key);
         return lines.ToArray();
     }

@@ -129,10 +129,10 @@ internal sealed partial class OverlaySession : IDisposable
 
     private CardSpec[] ApplyViewState(CardSpec[] specs, IReadOnlySet<string> selectedMembers) => specs.Select(c =>
     {
-        // Form first: it changes how many rows a Table or Bar shows, which bounds the scroll offset below.
+        // Form first: it changes how many rows a Table, Bar or categorical Legend shows, which bounds the scroll offset below.
         var form = _forms.GetValueOrDefault(c.Id, CardForm.None);
         if (c.Form != form) c = c with { Form = form };
-        if (c.Kind is (CardKind.Table or CardKind.Bar) && _scroll.TryGetValue(c.Id, out var offset)) c = c with { ScrollOffset = Math.Clamp(offset, 0, TableScroll.MaxOffset(c)) };
+        if (TableScroll.IsScrollableKind(c) && _scroll.TryGetValue(c.Id, out var offset)) c = c with { ScrollOffset = Math.Clamp(offset, 0, TableScroll.MaxOffset(c)) };
         if (_sort.TryGetValue(c.Id, out var sort))
         {
             if (c.Kind != CardKind.Table || sort.Column is { } col && (col < 0 || col >= c.Headers.Length))
@@ -151,7 +151,7 @@ internal sealed partial class OverlaySession : IDisposable
             else _headerHover = null;
         }
         // Reveal only newly selected keys: hover, solves and manual scrolling must not snap back.
-        if (c.Kind is (CardKind.Table or CardKind.Bar) && BrushPresentation.FirstNewRow(c, _selectedMembers, selectedMembers) is { } added)
+        if (TableScroll.IsScrollableKind(c) && BrushPresentation.FirstNewRow(c, _selectedMembers, selectedMembers) is { } added)
         {
             var revealed = TableScroll.Reveal(c, added);
             _scroll[c.Id] = revealed;
@@ -212,7 +212,7 @@ internal sealed partial class OverlaySession : IDisposable
             {
                 // Generous horizontal target: the bar is 6 px wide but easy to grab within the card's right padding.
                 var lx = (x - layout.X) / dpi; var ly = (y - layout.Y) / dpi;
-                if (lx >= bar.Track.X - 4 && lx <= spec.Width && ly >= bar.Track.Y && ly <= bar.Track.Y + bar.Track.Height) return (layout.Id, ScrollbarKey);
+                if (lx >= bar.Track.X - 4 && lx <= TableScroll.CardWidth(spec, Theme) && ly >= bar.Track.Y && ly <= bar.Track.Y + bar.Track.Height) return (layout.Id, ScrollbarKey);
             }
             var prepared = _raster.Prepared;
             var hits = prepared.TryGetValue(layout.Id, out var p) && p.Capture.Spec.Rev == spec.Rev

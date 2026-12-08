@@ -7,12 +7,19 @@ public static class LegendCardPainter
     public const double GradientTop = 40, GradientBar = 10, GradientCompactBar = 8;
     /// <summary>Gradient legend heights: title row, bar, ticks and labels, then padding.</summary>
     public const double GradientHeight = 84, GradientCompactHeight = 76;
-    /// <summary>Content width in CSS pixels; independent of authored width, layout forms and selection.</summary>
+    /// <summary>Categorical rows shown at once before the legend scrolls; 0 shows all.</summary>
+    public const int DefaultVisibleRows = 16;
+    /// <summary>Gutter kept clear of the scrollbar when a categorical legend scrolls.</summary>
+    public static double ScrollGutter(CardSpec c) =>
+        c.Colors.Length > Math.Min(c.RowLimit, c.Form.VisibleRows ?? int.MaxValue) ? TableScroll.BarWidth + 4 : 0;
+    /// <summary>Content width in CSS pixels; independent of authored width, layout form width and selection.
+    /// A scrolling legend reserves a gutter for its scrollbar.</summary>
     public static double CategoricalWidth(CardSpec c, Theme t, Func<string, double, string, Size2> measure)
     {
         double Widest(IEnumerable<string> text) => text.Select(s => measure(s, t.FontSize, t.Font).Width).DefaultIfEmpty().Max();
+        // Checked directly, not through TableScroll: that measures the card, which calls back here.
         var row = 2 * t.Padding + 12 + 8 + Widest(c.Labels)
-            + (c.ValueLabels.Length > 0 ? 8 + Widest(c.ValueLabels) : 0);
+            + (c.ValueLabels.Length > 0 ? 8 + Widest(c.ValueLabels) : 0) + ScrollGutter(c);
         // Clear ends at Width - Padding; the title clips 4px before its 40px button.
         var title = 2 * t.Padding + measure(c.Title, t.FontSize, t.Font).Width + (c.Keys.Length > 0 ? 40 + 4 : 0);
         return Math.Ceiling(Math.Clamp(Math.Max(row, title), 120, 280));
@@ -250,11 +257,14 @@ public static class LegendCardPainter
             return;
         }
         var hits = CardMeasure.DataHits(c, t);
-        var categoricalRight = CardMeasure.Measure(c, t).Width - t.Padding;
-        for (var i = 0; i < c.Colors.Length; i++)
+        var categoricalRight = CardMeasure.Measure(c, t).Width - t.Padding - (TableScroll.CanScroll(c) ? TableScroll.BarWidth + 4 : 0);
+        var offset = TableScroll.Offset(c);
+        var visible = TableScroll.Visible(c);
+        for (var row = 0; row < visible; row++)
         {
-            var y = CardMeasure.BodyTop + i * t.RowHeight;
-            if (hits.Length > 0) CardPainter.Highlight(canvas, c, t, hits[i]);
+            var i = offset + row;
+            var y = CardMeasure.BodyTop + row * t.RowHeight;
+            if (hits.Length > row) CardPainter.Highlight(canvas, c, t, hits[row]);
             var swatch = new Rect2(t.Padding, y + (t.RowHeight - 12) / 2, 12, 12);
             var radius = t.Radius == 0 ? 0 : 2;
             canvas.RoundedRect(swatch, radius, c.Colors[i]);
@@ -283,5 +293,6 @@ public static class LegendCardPainter
             using var clip = canvas.Clip(new(labelX, y, available, t.RowHeight));
             canvas.Text(label, new(labelX, y + (t.RowHeight - canvas.MeasureText(label, t.FontSize, t.Font).Height) / 2), t.FontSize, t.Ink, t.Font);
         }
+        TableScroll.Paint(canvas, c, t);
     }
 }

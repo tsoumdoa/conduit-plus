@@ -118,6 +118,9 @@ public static class LineCardPainter
         }
         canvas.Line(new(44, 44), new(44, bottom), t.Muted);
         canvas.Line(new(44, bottom), new(right, bottom), t.Muted);
+        // One card colour tints the line and its samples; the area under it is the same colour, faintly, over the surface.
+        var stroke = c.Colors.Length == 1 ? c.Colors[0] : t.Accent;
+        var area = c.Colors.Length == 1 ? AreaFill(c.Colors[0], t) : t.Area;
         var segment = new List<Point2>();
         for (var i = 0; i <= c.Values.Length; i++)
         {
@@ -128,9 +131,9 @@ public static class LineCardPainter
         void Flush()
         {
             if (segment.Count == 0) return;
-            canvas.FillPolygon([new(segment[0].X, Y(0)), .. segment, new(segment[^1].X, Y(0))], t.Area);
-            canvas.Polyline(segment, t.Accent, 2);
-            foreach (var p in segment) canvas.Rect(new(p.X - 2, p.Y - 2, 4, 4), t.Accent);
+            canvas.FillPolygon([new(segment[0].X, Y(0)), .. segment, new(segment[^1].X, Y(0))], area);
+            canvas.Polyline(segment, stroke, 2);
+            foreach (var p in segment) canvas.Rect(new(p.X - 2, p.Y - 2, 4, 4), stroke);
         }
         if (c.Threshold > 0) canvas.Line(new(44, Y(c.Threshold)), new(right, Y(c.Threshold)), t.Bad);
         foreach (var label in Labels(c, t, canvas.MeasureText))
@@ -154,5 +157,12 @@ public static class LineCardPainter
                 canvas.Rect(new(X(i) - 3, Y(hoveredValue) - 3, 6, 6), t.Surface);
             }
         }
+    }
+    public static string AreaFill(string colour, Theme t)
+    {
+        var surface = ColorRgba.Parse(t.Surface);
+        return surface.A < 255
+            ? ColorRgba.Parse(colour).WithAlpha(0x24).ToHex()
+            : ColorRgba.Parse(colour).Over(surface, 0x24).ToHex();
     }
 }

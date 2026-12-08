@@ -45,6 +45,8 @@ public sealed class RevealAndFormatTests
         var bar = new CardSpec { Id = "delta", Kind = CardKind.Bar, Values = [-4, 0], Labels = ["Small", "Exact"], Keys = ["R1", "R2"], Colors = [Theme.Paper.Bad, Theme.Paper.Good], Threshold = 0 };
         bar.Validate();
         Assert.Throws<ArgumentException>(() => (bar with { Colors = ["red", "blue"] }).Validate());
-        Assert.Throws<ArgumentException>(() => (bar with { Colors = [Theme.Paper.Bad] }).Validate());
+        // One colour broadcasts to every bar; otherwise one colour per bar.
+        (bar with { Colors = [Theme.Paper.Bad] }).Validate();
+        Assert.Throws<ArgumentException>(() => (bar with { Colors = [Theme.Paper.Bad, Theme.Paper.Good, Theme.Paper.Data] }).Validate());
     }
 }
