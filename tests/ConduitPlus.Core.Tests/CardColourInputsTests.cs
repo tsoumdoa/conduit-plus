@@ -3,6 +3,7 @@ using Xunit;
 
 namespace ConduitPlus.Core.Tests;
 
+[Collection("Table text metrics")]
 public sealed class CardColourInputsTests
 {
     private static readonly Theme Theme = Theme.Paper;
@@ -64,10 +65,15 @@ public sealed class CardColourInputsTests
         // The selection ring and guide stay in the theme accent.
         Assert.Contains(canvas.Rects, r => r.Rect.Width == 8 && r.Fill == Theme.Accent);
         Assert.Contains(canvas.Lines, l => l == Theme.Accent);
-        foreach (var theme in new[] { Theme.Night, Theme.Smoke })
+        foreach (var theme in new[] { Theme.Night })
         {
             var themed = new RecordingCanvas(); CardPainter.Paint(themed, tinted, theme);
             Assert.Equal([ColorRgba.Parse(Red).Over(ColorRgba.Parse(theme.Surface), 0x24).ToHex()], themed.Polygons);
+        }
+        foreach (var theme in new[] { Theme.Smoke, Theme.Blueprint })
+        {
+            var themed = new RecordingCanvas(); CardPainter.Paint(themed, tinted, theme);
+            Assert.Equal([ColorRgba.Parse(Red).WithAlpha(0x24).ToHex()], themed.Polygons);
         }
         Assert.Throws<ArgumentException>(() => (line with { Colors = [Red, Teal] }).Validate());
         Assert.Throws<ArgumentException>(() => (line with { Colors = ["#C2334"] }).Validate());
@@ -87,7 +93,9 @@ public sealed class CardColourInputsTests
         var strip = Assert.Single(canvas.Rounded, r => r.Fill == Gold);
         Assert.Equal(compact ? new Rect2(4, 6, 3, height - 12) : new Rect2(4, 8, 3, height - 16), strip.Rect);
         Assert.Equal(plain.Texts, canvas.Texts);
-        // Painted after the selection fill so the identity colour stays visible.
+        // Selection keeps the row fill, and omits the accent stripe so it never clashes with the Metric colour strip.
+        Assert.Contains(canvas.Rects, r => r.Fill == Theme.Highlight);
+        Assert.DoesNotContain(canvas.Rects, r => r.Fill == Theme.Accent);
         Assert.True(canvas.Order.IndexOf(("rounded", Gold)) > canvas.Order.IndexOf(("rect", Theme.Highlight)));
         Assert.Throws<ArgumentException>(() => (metric with { Colors = [Gold, Red] }).Validate());
     }
@@ -147,8 +155,47 @@ public sealed class CardColourInputsTests
     {
         Assert.Throws<ArgumentException>(() => (Table with { Colors = [Red] }).Validate());
         Assert.Throws<ArgumentException>(() => (Table with { Colors = [Red, "", Teal, "gold"] }).Validate());
-        (Table with { Colors = ["", "", "", ""] }).Validate();
-        Assert.Empty(Swatches(Table with { Colors = ["", "", "", ""] }));
+        var allBlank = Table with { Colors = ["", "", "", ""] };
+        allBlank.Validate();
+        Assert.Empty(Swatches(allBlank));
+        Assert.Equal(Theme.Padding, TablePresentation.Columns(allBlank, Theme)[0].X);
+        Assert.Equal(TablePresentation.Columns(allBlank, Theme).Select(c => c.X), TableSort.Headers(allBlank, Theme).Select(h => h.X));
+    }
+
+    [Fact]
+    public void BarScaleNullValuesThresholdTickAndWithinTooltip()
+    {
+        var mapping = ColourScale.Create([0, 10]).Legend.Mapping!;
+        var bar = new CardSpec
+        {
+            Id = "bar-null", Kind = CardKind.Bar, Values = [2, null, 8],
+            Labels = ["A", "B", "C"], Keys = ["a", "b", "c"], Threshold = 5, Mapping = mapping
+        };
+        var canvas = new RecordingCanvas();
+        CardPainter.Paint(canvas, bar, Theme);
+        Assert.Equal([mapping.ColourAt(2), mapping.ColourAt(8)],
+            canvas.Rects.Where(r => r.Rect.Height == 8 && r.Fill != Theme.Track).Select(r => r.Fill));
+        Assert.Equal(3, canvas.Lines.Count(l => l == Theme.Muted));
+        Assert.Contains("40% of threshold", Tooltip.For(bar, "a")!);
+
+        var withinPlain = bar with { GoodWhen = BarGoodWhen.Within, Mapping = null };
+        Assert.Contains("Within ±Threshold is good; the part beyond it is marked.", Tooltip.For(withinPlain, "a")!);
+        Assert.Contains("Within ±Threshold is good.", Tooltip.For(withinPlain with { Colors = [Teal] }, "a")!);
+        Assert.DoesNotContain("beyond it is marked", string.Join("\n", Tooltip.For(withinPlain with { Mapping = mapping }, "a")!));
+    }
+
+    [Fact]
+    public void TableHeaderHoverAndLastPageDescendingSortKeepSwatchesAligned()
+    {
+        var hoveredHeader = Table with { HoverKey = TableSort.Key(0) };
+        var canvas = new RecordingCanvas();
+        CardPainter.Paint(canvas, hoveredHeader, Theme);
+        var header = TableSort.Headers(hoveredHeader, Theme)[0];
+        Assert.Contains(canvas.Rects, r => r.Rect == new Rect2(header.X, header.Y, header.W, header.H) && r.Fill == Theme.Track);
+
+        var lastPage = Table with { SortColumn = 0, SortDescending = true, ScrollOffset = TableScroll.MaxOffset(Table) };
+        Assert.Equal(1, TableScroll.MaxOffset(Table));
+        Assert.Equal([(SwatchY(0), Gold), (SwatchY(1), Red)], Swatches(lastPage));
     }
 
     [Fact]

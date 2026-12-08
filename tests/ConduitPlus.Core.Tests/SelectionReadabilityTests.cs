@@ -38,7 +38,7 @@ public sealed class SelectionReadabilityTests
     public void SelectionTickIsVisibleInsideCardAndActionable(CardKind kind, bool compact, bool group)
     {
         var card = new CardSpec { Id = "card", Kind = kind, Value = "42", Width = 350,
-            Keys = kind == CardKind.Table ? [] : ["a"], Labels = ["Living"], Values = [42], Colors = ["#638AD2"],
+            Keys = kind == CardKind.Table ? [] : ["a"], Labels = ["Living"], Values = [42], Colors = kind == CardKind.Metric ? [] : ["#638AD2"],
             Headers = ["Room"], Rows = [new("a", ["Living"])], SelectedKeys = ["a"], Form = new(Compact: compact) };
         if (group) card = card with { GroupStates = card.GroupStates.SetItem("a", new(2, 2, 0, false, true)) };
         var theme = Theme.Paper;

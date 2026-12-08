@@ -219,7 +219,7 @@ public static class CardPainter
             var fillLeft = metric && !c.Form.Compact ? left : h.X;
             canvas.Rect(new(fillLeft, h.Y, h.W + h.X - fillLeft, h.H), selected ? t.Highlight : t.Track);
         }
-        if (selected) canvas.Rect(new(left, h.Y, 3, h.H), t.Accent);
+        if (selected && !(metric && c.Colors.Length == 1)) canvas.Rect(new(left, h.Y, 3, h.H), t.Accent);
         if (c.Kind != CardKind.Metric && group is { IsPartiallySelected: true })
             canvas.Rect(new(left, h.Y + h.H / 4, 3, h.H / 2), t.Accent);
         if (hovered && c.Kind != CardKind.Metric) Outline(canvas, h, t.Accent);

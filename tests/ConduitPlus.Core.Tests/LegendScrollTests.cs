@@ -212,6 +212,74 @@ public sealed class LegendScrollTests : IDisposable
         Assert.Equal(4, moved.Offset);
     }
 
+    [Fact]
+    public void ScrollingLegendHandlesMaxAndMinWidthsCleanly()
+    {
+        var wide = new CardSpec
+        {
+            Id = "wide", Kind = CardKind.Legend, Title = "Key",
+            Colors = Enumerable.Range(0, 20).Select(i => $"#{i * 6 % 256:X2}4080").ToArray(),
+            Labels = Enumerable.Range(0, 20).Select(i => $"Long_{i:00}_" + new string('x', 80)).ToArray(),
+            Keys = Enumerable.Range(0, 20).Select(i => $"k{i}").ToArray()
+        };
+        Assert.Equal(280, CardMeasure.Measure(wide, Theme).Width);
+        var wideCanvas = new RecordingCanvas();
+        CardPainter.Paint(wideCanvas, wide, Theme);
+        var wideBar = TableScroll.Bar(wide, Theme)!.Value;
+        var ellipsized = wideCanvas.Texts.Where(t => t.Text.StartsWith("Long_", StringComparison.Ordinal)).ToArray();
+        Assert.Equal(16, ellipsized.Length);
+        Assert.All(ellipsized, t =>
+        {
+            Assert.EndsWith("…", t.Text);
+            Assert.True(t.Clip.X + t.Clip.Width < wideBar.Track.X);
+        });
+
+        var narrow = new CardSpec
+        {
+            Id = "narrow", Kind = CardKind.Legend, Title = "Key", ScrollOffset = 184,
+            Colors = Enumerable.Range(0, 200).Select(i => $"#{i % 256:X2}4080").ToArray(),
+            Labels = Enumerable.Range(0, 200).Select(i => $"{i:X2}").ToArray()
+        };
+        Assert.Equal(120, CardMeasure.Measure(narrow, Theme).Width);
+        var narrowCanvas = new RecordingCanvas();
+        CardPainter.Paint(narrowCanvas, narrow, Theme);
+        var narrowBar = TableScroll.Bar(narrow, Theme)!.Value;
+        Assert.True(narrowBar.Track.X + narrowBar.Track.Width <= 120);
+        var footer = Assert.Single(narrowCanvas.Texts, t => t.Text == "185–200 of 200");
+        Assert.Equal(120 - 2 * Theme.Padding, footer.Clip.Width);
+        Assert.True(Measure(footer.Text, Theme.FontSize - 1, Theme.Font).Width <= footer.Clip.Width);
+    }
+
+    [Fact]
+    public void GradientCompactFormIsUnchangedByCategoricalRowStepsAndGroupedLegendReveals()
+    {
+        var options = new LayoutOptions(MinZoom: 1, MaxZoom: 1);
+        var legend = Legend(30) with { WiredSlot = Slot.Tl };
+        var gradient = new CardSpec { Id = "gradient", Kind = CardKind.Legend, Colors = ["#000000", "#FFFFFF"], Min = 0, Max = 1, WiredSlot = Slot.Tr };
+        var solved = ViewportLayout.Solve(new(new(1600, 360), 1, [new(Guid.Empty, 1, Theme, [legend, gradient])], Measure, options));
+        Assert.Equal(["Legends10"], solved.Report.CompactSteps);
+        Assert.Equal(CardForm.None, solved.Placements.Single(p => p.CardId == "gradient").Form);
+
+        var tight = ViewportLayout.Solve(new(new(1600, 260), 1, [new(Guid.Empty, 1, Theme, [legend, gradient])], Measure, options));
+        Assert.Contains("Legends6", tight.Report.CompactSteps);
+        Assert.Equal(new CardForm(VisibleRows: 6), tight.Placements.Single(p => p.CardId == "legend").Form);
+        Assert.Equal(new CardForm(Compact: true), tight.Placements.Single(p => p.CardId == "gradient").Form);
+
+        var groups = Enumerable.Range(0, 20).ToDictionary(
+            i => $"g{i}", i => new GroupDefinition([$"m{i}"]), StringComparer.Ordinal);
+        var grouped = Legend(20, keyed: false) with
+        {
+            Keys = Enumerable.Range(0, 20).Select(i => $"g{i}").ToArray(),
+            Groups = System.Collections.Immutable.ImmutableDictionary.ToImmutableDictionary(groups, StringComparer.Ordinal)
+        };
+        var state = new CanvasCardState();
+        state.Replace(grouped);
+        state.Activate("g18");
+        Assert.Equal(3, state.Spec!.ScrollOffset);
+        Assert.Equal("g18", BrushPresentation.FirstNewRow(state.Spec!, new HashSet<string>(), new HashSet<string> { "m18" }));
+        Assert.Equal(3, TableScroll.Reveal(state.Spec!, "g18"));
+    }
+
     private sealed class RecordingCanvas : ICanvas2D
     {
         private readonly Stack<Rect2> _clips = new([new(-1e6, -1e6, 2e6, 2e6)]);

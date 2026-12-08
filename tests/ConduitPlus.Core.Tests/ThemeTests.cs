@@ -144,7 +144,7 @@ public sealed class ThemeTests
                 CardPainter.Paint(canvas, card, theme);
                 Assert.Contains(theme.Surface, canvas.Colors);
                 // A coloured Line fills its area with its own colour, composited faintly onto the surface.
-                var derived = card.Kind == CardKind.Line && card.Colors.Length == 1 ? ColorRgba.Parse(card.Colors[0]).Over(ColorRgba.Parse(theme.Surface), 0x24).ToHex() : null;
+                var derived = card.Kind == CardKind.Line && card.Colors.Length == 1 ? LineCardPainter.AreaFill(card.Colors[0], theme) : null;
                 Assert.All(canvas.Colors, color => Assert.True(tokens.Contains(color) || card.Colors.Contains(color) || color == derived, $"{theme.Name}/{card.Kind}: unexpected {color}"));
                 if (card.SelectedKeys.Length > 0 && card.Kind is CardKind.Bar or CardKind.Table or CardKind.Legend)
                 {

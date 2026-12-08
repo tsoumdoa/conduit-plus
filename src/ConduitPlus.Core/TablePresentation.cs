@@ -56,12 +56,13 @@ public static partial class TablePresentation
     public static TableColumn[] Columns(CardSpec c, Theme t) => Layout(c, t).Columns;
     /// <summary>Left gutter reserved for row swatches when a table has Colours.</summary>
     public const double SwatchGutter = 16;
+    private static bool HasSwatches(CardSpec c) => c.Colors.Any(s => s.Length > 0);
 
-    /// <summary>Row → swatch colour ("" for none); null when the table has no Colours. Keyed by row identity,
+    /// <summary>Row → swatch colour ("" for none); null when the table has no visible swatches. Keyed by row identity,
     /// not cell text: sorting reorders the same TableRow objects, so each keeps its colour even with duplicate cells.</summary>
     public static IReadOnlyDictionary<TableRow, string>? RowColours(CardSpec c)
     {
-        if (c.Colors.Length == 0 || c.Colors.Length != c.Rows.Length) return null;
+        if (!HasSwatches(c) || c.Colors.Length != c.Rows.Length) return null;
         var map = new Dictionary<TableRow, string>(c.Rows.Length, ReferenceEqualityComparer.Instance);
         for (var i = 0; i < c.Rows.Length; i++) map[c.Rows[i]] = c.Colors[i];
         return map;
@@ -75,7 +76,7 @@ public static partial class TablePresentation
         {
             var key = new ContentKey(c.Decimals, t.Font, t.FontSize, TextMetrics.Measurer);
             if (!cache.Entries.TryGetValue(key, out var content)) cache.Entries.Add(key, content = new(c, t, key.Measure));
-            return content.Layout(c.Width, t.Padding, t.RowHeight, c.Colors.Length > 0);
+            return content.Layout(c.Width, t.Padding, t.RowHeight, HasSwatches(c));
         }
     }
 

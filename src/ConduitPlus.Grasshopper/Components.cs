@@ -75,8 +75,16 @@ public abstract class CardComponent(string name, string nickname, string descrip
     /// <summary>An optional single colour input: empty when unset.</summary>
     protected static string[] ReadColour(IGH_DataAccess da, int index)
     {
-        var colour = Color.Empty;
-        return da.GetData(index, ref colour) ? [Hex(colour)] : [];
+        GH_Colour? colour = null;
+        return da.GetData(index, ref colour) && colour is { IsValid: true } ? [Hex(colour.Value)] : [];
+    }
+    protected static string[] ReadColours(IGH_DataAccess da, int index, bool allowBlank = false)
+    {
+        var items = new List<GH_Colour>();
+        da.GetDataList(index, items);
+        return items.Select(c => c is null || !c.IsValid || (allowBlank && c.Value.A == 0)
+            ? (allowBlank ? "" : throw new ArgumentException("Colours cannot be missing."))
+            : Hex(c.Value)).ToArray();
     }
     protected override void AfterSolveInstance()
     {
@@ -122,7 +130,7 @@ public sealed class MetricComponent : CardComponent
         for (var precision = 0; precision <= 6; precision++) ((global::Grasshopper.Kernel.Parameters.Param_Integer)p[4]).AddNamedValue(precision.ToString(), precision);
         p.AddTextParameter("Key", "K", "Optional stable member or group key", GH_ParamAccess.item); p[5].Optional = true;
         p.AddTextParameter("Members", "M", "Optional group members in exactly one branch; requires Key", GH_ParamAccess.tree); p[6].Optional = true;
-        p.AddColourParameter("Colour", "C", "Optional accent colour, shown as a strip at the card's left edge", GH_ParamAccess.item); p[7].Optional = true;
+        p.AddColourParameter("Colour", "C", "Optional accent colour, shown as a strip at the card's left edge. Alpha is ignored", GH_ParamAccess.item); p[7].Optional = true;
     }
     protected override void AfterSolveInstance()
     {
@@ -144,13 +152,20 @@ public sealed class MetricComponent : CardComponent
 
 public sealed class BarComponent : CardComponent
 {
+    private const string ColoursDescription = "Optional: one colour for every bar, or one per bar. Overrides Scale; otherwise set Threshold for good/bad colouring, or bars use the neutral theme data colour. Alpha is ignored";
+    private const string GoodWhenDescription = "Below: good when value ≤ Threshold; Above: good when value ≥ Threshold; Within: good when −Threshold ≤ value ≤ Threshold (positive tolerance). Unset = Below; Colours and Scale override";
     private int _defaultsVersion = 1;
     public override bool Write(GH_IWriter writer)
     { writer.SetInt32("ConduitPlus.DefaultsVersion", _defaultsVersion); return base.Write(writer); }
     public override bool Read(GH_IReader reader)
     {
         _defaultsVersion = reader.ItemExists("ConduitPlus.DefaultsVersion") ? reader.GetInt32("ConduitPlus.DefaultsVersion") : 0;
-        var result = base.Read(reader); Params.Input[4].Optional = true; return result;
+        var result = base.Read(reader);
+        Params.Input[4].Optional = true;
+        Params.Input[6].Name = "Colours";
+        Params.Input[6].Description = ColoursDescription;
+        Params.Input[8].Description = GoodWhenDescription;
+        return result;
     }
     public BarComponent() : base("Bar", "Bar", "Keyed signed bars with Below, Above or Within tolerance checks; NaN becomes a missing value") { }
     public override Guid ComponentGuid => new("a7f32adb-ce5f-49c8-a33f-e3834a0ae202");
@@ -161,11 +176,11 @@ public sealed class BarComponent : CardComponent
         p.AddTextParameter("Labels", "L", "Optional labels (default 1…n)", GH_ParamAccess.list); p[1].Optional = true;
         p.AddTextParameter("Keys", "K", "Unique stable member keys; default labels", GH_ParamAccess.list); p[2].Optional = true;
         p.AddTextParameter("Title", "T", "Chart title", GH_ParamAccess.item, "Bar");
-        p.AddNumberParameter("Threshold", "Th", "Optional nonnegative threshold; Within needs a positive tolerance. Unset uses the neutral data color; Below/Above accept zero for signed deltas", GH_ParamAccess.item); p[4].Optional = true;
+        p.AddNumberParameter("Threshold", "Th", "Optional nonnegative threshold; Within needs a positive tolerance. Unset uses the neutral data colour; Below/Above accept zero for signed deltas", GH_ParamAccess.item); p[4].Optional = true;
         p.AddParameter(new Param_TextOption(), "Slot", "S", "Right-click to choose a position, or wire tl, tr, bl, br, lc or rc", GH_ParamAccess.item); p[5].Optional = true;
-        p.AddColourParameter("Colours", "C", "Optional: one colour for every bar, or one per bar. Overrides Scale; otherwise set Threshold for good/bad colouring, or bars use the neutral theme data colour", GH_ParamAccess.list); p[6].Optional = true;
+        p.AddColourParameter("Colours", "C", ColoursDescription, GH_ParamAccess.list); p[6].Optional = true;
         p.AddTextParameter("Members", "M", "One path-ordered branch per bar, including empty branches; requires explicit Keys", GH_ParamAccess.tree); p[7].Optional = true;
-        p.AddParameter(new Param_TextOption { Options = InputOptions.BarGoodWhen }, "Good when", "Gw", "Below: good when value ≤ Threshold; Above: good when value ≥ Threshold; Within: good when −Threshold ≤ value ≤ Threshold (positive tolerance). Unset = Below; Colours and Scale override", GH_ParamAccess.item); p[8].Optional = true;
+        p.AddParameter(new Param_TextOption { Options = InputOptions.BarGoodWhen }, "Good when", "Gw", GoodWhenDescription, GH_ParamAccess.item); p[8].Optional = true;
         p.AddParameter(new Param_TextOption { Options = InputOptions.BarSort }, "Sort", "O", "Original, Worst first or Best first; missing values sort last. Worst is highest for Below, lowest for Above, largest |value| for Within", GH_ParamAccess.item); p[9].Optional = true;
         p.AddIntegerParameter("Visible rows", "N", "Rows shown at once (default 12); 0 = all, 1–200 otherwise. Scroll with the viewport wheel or scrollbar; canvas uses the scrollbar", GH_ParamAccess.item, BarPresentation.DefaultVisibleRows);
         p.AddGenericParameter("Scale", "Sc", "Optional Legend output from Colour Scale; colours each bar by its value. Colours override it", GH_ParamAccess.item); p[11].Optional = true;
@@ -174,7 +189,6 @@ public sealed class BarComponent : CardComponent
     {
         var values = new List<double>(); var labels = new List<string>(); var keys = new List<string>(); string title = "Bar"; double threshold = 0;
         if (!da.GetDataList(0, values)) return; da.GetDataList(1, labels); da.GetDataList(2, keys); da.GetData(3, ref title); var hasThreshold = da.GetData(4, ref threshold);
-        var colors = new List<Color>(); da.GetDataList(6, colors);
         string goodWhen = "", sort = ""; da.GetData(8, ref goodWhen); da.GetData(9, ref sort);
         var visibleRows = BarPresentation.DefaultVisibleRows; da.GetData(10, ref visibleRows);
         GH_ObjectWrapper? scale = null; da.GetData(11, ref scale);
@@ -184,9 +198,10 @@ public sealed class BarComponent : CardComponent
         {
             if (HasInput(11) && scale?.Value is not CardSpec { Kind: CardKind.Legend, Mapping: not null })
                 throw new ArgumentException("Scale needs a Legend from Colour Scale");
-            if (HasInput(6) && colors.Count is not (1 or 0) && colors.Count != values.Count)
-                throw new ArgumentException($"Colours needs one colour, or one per value ({values.Count}); it has {colors.Count}.");
-            var card = new CardSpec { Id = CardId(da), Kind = CardKind.Bar, Mapping = (scale?.Value as CardSpec)?.Mapping, Groups = ReadMembers(da, 7, keys.ToArray(), values.Count, explicitKeys), Title = title, Values = values.Select(v => double.IsNaN(v) ? (double?)null : v).ToArray(), Labels = labels.ToArray(), Keys = keys.ToArray(), Colors = colors.Select(Hex).ToArray(), Threshold = threshold, HasThreshold = hasThreshold, GoodWhen = BarPresentation.ParseGoodWhen(goodWhen), BarSort = BarPresentation.ParseSort(sort), MaxRows = visibleRows, WiredSlot = ReadSlot(da, 5) };
+            var colors = ReadColours(da, 6);
+            if (HasInput(6) && colors.Length is not (1 or 0) && colors.Length != values.Count)
+                throw new ArgumentException($"Colours needs one colour, or one per value ({values.Count}); it has {colors.Length}.");
+            var card = new CardSpec { Id = CardId(da), Kind = CardKind.Bar, Mapping = (scale?.Value as CardSpec)?.Mapping, Groups = ReadMembers(da, 7, keys.ToArray(), values.Count, explicitKeys), Title = title, Values = values.Select(v => double.IsNaN(v) ? (double?)null : v).ToArray(), Labels = labels.ToArray(), Keys = keys.ToArray(), Colors = colors, Threshold = threshold, HasThreshold = hasThreshold, GoodWhen = BarPresentation.ParseGoodWhen(goodWhen), BarSort = BarPresentation.ParseSort(sort), MaxRows = visibleRows, WiredSlot = ReadSlot(da, 5) };
             Output(da, card);
             if (BarPresentation.ThresholdWarning(card) is { } warning) AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, warning);
         }
@@ -207,7 +222,7 @@ public sealed class LineComponent : CardComponent
         p.AddTextParameter("Title", "T", "Chart title", GH_ParamAccess.item, "Line");
         p.AddNumberParameter("Threshold", "Th", "Set a positive threshold to show the band; unset or nonpositive hides it", GH_ParamAccess.item); p[4].Optional = true;
         p.AddParameter(new Param_TextOption(), "Slot", "S", "Right-click to choose a position, or wire tl, tr, bl, br, lc or rc", GH_ParamAccess.item); p[5].Optional = true;
-        p.AddColourParameter("Colour", "C", "Optional line colour; the area under it uses a faint tint. Unset uses the theme accent", GH_ParamAccess.item); p[6].Optional = true;
+        p.AddColourParameter("Colour", "C", "Optional line colour; the area under it uses a faint tint. Unset uses the theme accent. Alpha is ignored", GH_ParamAccess.item); p[6].Optional = true;
     }
     protected override void SolveInstance(IGH_DataAccess da)
     {
@@ -279,13 +294,23 @@ public sealed class TextComponent : CardComponent
 
 public sealed class LegendComponent : CardComponent
 {
+    private const string ColoursDescription = "Swatch colours or 2+ evenly spaced gradient stops. Alpha is ignored";
+    private const string LabelsDescription = "One label per colour in categorical mode";
     public LegendComponent() : base("Legend", "Legend", "Categorical swatches or a gradient scale when Min and Max are set") { }
     public override Guid ComponentGuid => new("a7f32adb-ce5f-49c8-a33f-e3834a0ae208");
     protected override ComponentIcon IconKind => ComponentIcon.Legend;
+    public override bool Read(GH_IReader reader)
+    {
+        var result = base.Read(reader);
+        Params.Input[0].Name = "Colours";
+        Params.Input[0].Description = ColoursDescription;
+        Params.Input[1].Description = LabelsDescription;
+        return result;
+    }
     protected override void RegisterInputParams(GH_InputParamManager p)
     {
-        p.AddColourParameter("Colours", "C", "Swatch colours or 2+ evenly spaced gradient stops", GH_ParamAccess.list);
-        p.AddTextParameter("Labels", "L", "One label per color in categorical mode", GH_ParamAccess.list); p[1].Optional = true;
+        p.AddColourParameter("Colours", "C", ColoursDescription, GH_ParamAccess.list);
+        p.AddTextParameter("Labels", "L", LabelsDescription, GH_ParamAccess.list); p[1].Optional = true;
         p.AddNumberParameter("Min", "Mn", "Set both Min and Max for a gradient", GH_ParamAccess.item); p[2].Optional = true;
         p.AddNumberParameter("Max", "Mx", "Gradient maximum", GH_ParamAccess.item); p[3].Optional = true;
         p.AddTextParameter("Unit", "U", "Optional gradient unit", GH_ParamAccess.item, "");
@@ -297,30 +322,43 @@ public sealed class LegendComponent : CardComponent
     }
     protected override void SolveInstance(IGH_DataAccess da)
     {
-        var colors = new List<Color>(); var labels = new List<string>(); var keys = new List<string>(); string title = "Legend", unit = ""; double min = 0, max = 0;
-        if (!da.GetDataList(0, colors)) return; da.GetDataList(1, labels); da.GetData(4, ref unit); da.GetDataList(5, keys); da.GetData(6, ref title);
+        var labels = new List<string>(); var keys = new List<string>(); string title = "Legend", unit = ""; double min = 0, max = 0;
+        da.GetDataList(1, labels); da.GetData(4, ref unit); da.GetDataList(5, keys); da.GetData(6, ref title);
         var hasMin = da.GetData(2, ref min); var hasMax = da.GetData(3, ref max);
         var visibleRows = LegendCardPainter.DefaultVisibleRows; da.GetData(9, ref visibleRows);
         if ((Params.Input[2].SourceCount > 0 && !hasMin) || (Params.Input[3].SourceCount > 0 && !hasMax))
         { AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Min and Max must each supply one number."); return; }
         var gradient = hasMin && hasMax;
-        if (!gradient && labels.Count != colors.Count)
-        { AddRuntimeMessage(GH_RuntimeMessageLevel.Error, $"Legend has {colors.Count} colours and {labels.Count} labels. Add one Label per colour, or set Min and Max for a gradient."); return; }
-        if (hasMin != hasMax) AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, $"{(hasMin ? "Min" : "Max")} is set but {(hasMin ? "Max" : "Min")} isn't, so this stays a swatch legend. Set both for a gradient.");
-        try { Output(da, new CardSpec { Id = CardId(da), Kind = CardKind.Legend, Groups = ReadMembers(da, 8, keys.ToArray(), colors.Count, keys.Count > 0, gradient), Title = title, Colors = colors.Select(Hex).ToArray(), Labels = labels.ToArray(), Keys = keys.ToArray(), Min = gradient ? min : null, Max = gradient ? max : null, Unit = unit, MaxRows = visibleRows, WiredSlot = ReadSlot(da, 7) }); }
+        try
+        {
+            var colors = ReadColours(da, 0);
+            if (colors.Length == 0) return;
+            if (!gradient && labels.Count != colors.Length)
+            { AddRuntimeMessage(GH_RuntimeMessageLevel.Error, $"Legend has {colors.Length} colours and {labels.Count} labels. Add one Label per colour, or set Min and Max for a gradient."); return; }
+            if (hasMin != hasMax) AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, $"{(hasMin ? "Min" : "Max")} is set but {(hasMin ? "Max" : "Min")} isn't, so this stays a swatch legend. Set both for a gradient.");
+            Output(da, new CardSpec { Id = CardId(da), Kind = CardKind.Legend, Groups = ReadMembers(da, 8, keys.ToArray(), colors.Length, keys.Count > 0, gradient), Title = title, Colors = colors, Labels = labels.ToArray(), Keys = keys.ToArray(), Min = gradient ? min : null, Max = gradient ? max : null, Unit = unit, MaxRows = visibleRows, WiredSlot = ReadSlot(da, 7) });
+        }
         catch (ArgumentException e) { AddRuntimeMessage(GH_RuntimeMessageLevel.Error, e.Message); }
     }
 }
 
 public sealed class KeyLegendComponent : CardComponent
 {
+    private const string ColoursDescription = "One swatch colour per key. Alpha is ignored";
     public KeyLegendComponent() : base("Key Legend", "KeyLegend", "Simple colour key: one swatch and label per key, with optional values") { }
     public override Guid ComponentGuid => new("f1deb262-9f13-4293-bc5f-cb98b926dc3c");
     protected override ComponentIcon IconKind => ComponentIcon.KeyLegend;
+    public override bool Read(GH_IReader reader)
+    {
+        var result = base.Read(reader);
+        Params.Input[1].Name = "Colours";
+        Params.Input[1].Description = ColoursDescription;
+        return result;
+    }
     protected override void RegisterInputParams(GH_InputParamManager p)
     {
         p.AddTextParameter("Keys", "K", "Display label for each row", GH_ParamAccess.list);
-        p.AddColourParameter("Colours", "C", "One swatch colour per key", GH_ParamAccess.list);
+        p.AddColourParameter("Colours", "C", ColoursDescription, GH_ParamAccess.list);
         p.AddTextParameter("Values", "V", "Optional display values; one per key", GH_ParamAccess.list); p[2].Optional = true;
         p.AddTextParameter("Title", "T", "Legend title", GH_ParamAccess.item, "Legend");
         p.AddParameter(new Param_TextOption(), "Slot", "S", "Right-click to choose a position, or wire tl, tr, bl, br, lc or rc", GH_ParamAccess.item); p[4].Optional = true;
@@ -328,21 +366,27 @@ public sealed class KeyLegendComponent : CardComponent
     }
     protected override void SolveInstance(IGH_DataAccess da)
     {
-        var labels = new List<string>(); var colors = new List<Color>(); var values = new List<string>(); string title = "Legend";
-        if (!da.GetDataList(0, labels) || !da.GetDataList(1, colors)) return;
+        var labels = new List<string>(); var values = new List<string>(); string title = "Legend";
+        if (!da.GetDataList(0, labels)) return;
         da.GetDataList(2, values); da.GetData(3, ref title);
         var visibleRows = LegendCardPainter.DefaultVisibleRows; da.GetData(5, ref visibleRows);
-        if (labels.Count != colors.Count)
-        { AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Keys and Colours must have equal counts."); return; }
-        if (HasInput(2) && values.Count != labels.Count)
-        { AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Values must have one entry per key."); return; }
-        try { Output(da, new CardSpec { Id = CardId(da), Kind = CardKind.Legend, Title = title, Colors = colors.Select(Hex).ToArray(), Labels = labels.ToArray(), ValueLabels = values.ToArray(), MaxRows = visibleRows, WiredSlot = ReadSlot(da, 4) }); }
+        try
+        {
+            var colors = ReadColours(da, 1);
+            if (colors.Length == 0 && !HasInput(1)) return;
+            if (labels.Count != colors.Length)
+            { AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Keys and Colours must have equal counts."); return; }
+            if (HasInput(2) && values.Count != labels.Count)
+            { AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Values must have one entry per key."); return; }
+            Output(da, new CardSpec { Id = CardId(da), Kind = CardKind.Legend, Title = title, Colors = colors, Labels = labels.ToArray(), ValueLabels = values.ToArray(), MaxRows = visibleRows, WiredSlot = ReadSlot(da, 4) });
+        }
         catch (ArgumentException e) { AddRuntimeMessage(GH_RuntimeMessageLevel.Error, e.Message); }
     }
 }
 
 public sealed class TableComponent : CardComponent
 {
+    private const string ColoursDescription = "Optional swatch colour per row, shown at the row's left; one per row. Null or transparent omits a swatch; alpha is otherwise ignored";
     public TableComponent() : base("Table", "Table", "Rows or Columns as a text tree; optional stable row keys") { }
     public override Guid ComponentGuid => new("a7f32adb-ce5f-49c8-a33f-e3834a0ae203");
     protected override ComponentIcon IconKind => ComponentIcon.Table;
@@ -350,6 +394,8 @@ public sealed class TableComponent : CardComponent
     {
         var result = base.Read(reader);
         Params.Input[1].Optional = true;
+        Params.Input[9].Name = "Colours";
+        Params.Input[9].Description = ColoursDescription;
         return result;
     }
     protected override void RegisterInputParams(GH_InputParamManager p)
@@ -363,7 +409,7 @@ public sealed class TableComponent : CardComponent
         p.AddNumberParameter("Width", "W", "Table width in CSS pixels (180–1200)", GH_ParamAccess.item, 380);
         p.AddTextParameter("Columns", "Co", "One branch per column in path order, one item per row; set Rows or Columns", GH_ParamAccess.tree); p[7].Optional = true;
         p.AddIntegerParameter("Decimals", "D", "Decimal places for numeric cells (0–12). Unset keeps your text, but tidies raw analysis numbers with long decimals. Sorting always uses the full value", GH_ParamAccess.item); p[8].Optional = true;
-        p.AddColourParameter("Colours", "C", "Optional swatch colour per row, shown at the row's left; one per row", GH_ParamAccess.list); p[9].Optional = true;
+        p.AddColourParameter("Colours", "C", ColoursDescription, GH_ParamAccess.list); p[9].DataMapping = GH_DataMapping.Flatten; p[9].Optional = true;
     }
     protected override void SolveInstance(IGH_DataAccess da)
     {
@@ -375,7 +421,6 @@ public sealed class TableComponent : CardComponent
         var visibleRows = TableScroll.DefaultVisibleRows; da.GetData(5, ref visibleRows);
         double width = 380; da.GetData(6, ref width);
         var decimals = 0; var hasDecimals = da.GetData(8, ref decimals);
-        var colours = new List<Color>(); da.GetDataList(9, colours);
         bool Supplied(int index) => HasInput(index) ||
             Params.Input[index] is global::Grasshopper.Kernel.Parameters.Param_String { PersistentData.PathCount: > 0 };
         static string?[][] Branches(GH_Structure<GH_String>? tree) => tree is null ? [] :
@@ -387,9 +432,10 @@ public sealed class TableComponent : CardComponent
             if (result.Warning is { } warning) AddRuntimeMessage(
                 !Supplied(1) && !Supplied(7) ? GH_RuntimeMessageLevel.Warning : GH_RuntimeMessageLevel.Remark, warning);
             if (!Supplied(1) && !Supplied(7)) return;
-            if (HasInput(9) && colours.Count != result.Rows.Length)
-                throw new ArgumentException($"Colours needs one colour per row ({result.Rows.Length}); it has {colours.Count}.");
-            Output(da, new CardSpec { Id = CardId(da), Kind = CardKind.Table, Title = title, Headers = headers.ToArray(), Rows = result.Rows, Colors = colours.Select(Hex).ToArray(), Decimals = hasDecimals ? decimals : null, Width = width, MaxRows = visibleRows, WiredSlot = ReadSlot(da, 4) });
+            var colours = ReadColours(da, 9, allowBlank: true);
+            if (HasInput(9) && colours.Length != result.Rows.Length)
+                throw new ArgumentException($"Colours needs one colour per row ({result.Rows.Length}); it has {colours.Length}.");
+            Output(da, new CardSpec { Id = CardId(da), Kind = CardKind.Table, Title = title, Headers = headers.ToArray(), Rows = result.Rows, Colors = colours, Decimals = hasDecimals ? decimals : null, Width = width, MaxRows = visibleRows, WiredSlot = ReadSlot(da, 4) });
         }
         catch (ArgumentException e) { AddRuntimeMessage(GH_RuntimeMessageLevel.Error, e.Message); }
     }

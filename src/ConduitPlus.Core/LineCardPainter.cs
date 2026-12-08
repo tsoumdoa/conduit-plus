@@ -120,7 +120,7 @@ public static class LineCardPainter
         canvas.Line(new(44, bottom), new(right, bottom), t.Muted);
         // One card colour tints the line and its samples; the area under it is the same colour, faintly, over the surface.
         var stroke = c.Colors.Length == 1 ? c.Colors[0] : t.Accent;
-        var area = c.Colors.Length == 1 ? ColorRgba.Parse(c.Colors[0]).Over(ColorRgba.Parse(t.Surface), 0x24).ToHex() : t.Area;
+        var area = c.Colors.Length == 1 ? AreaFill(c.Colors[0], t) : t.Area;
         var segment = new List<Point2>();
         for (var i = 0; i <= c.Values.Length; i++)
         {
@@ -157,5 +157,12 @@ public static class LineCardPainter
                 canvas.Rect(new(X(i) - 3, Y(hoveredValue) - 3, 6, 6), t.Surface);
             }
         }
+    }
+    public static string AreaFill(string colour, Theme t)
+    {
+        var surface = ColorRgba.Parse(t.Surface);
+        return surface.A < 255
+            ? ColorRgba.Parse(colour).WithAlpha(0x24).ToHex()
+            : ColorRgba.Parse(colour).Over(surface, 0x24).ToHex();
     }
 }
