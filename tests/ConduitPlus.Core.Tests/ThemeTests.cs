@@ -134,7 +134,8 @@ public sealed class ThemeTests
                 .Select(p => (string)p.GetValue(theme)!).Where(s => s is not null && s.StartsWith('#')).ToHashSet(StringComparer.Ordinal);
             tokens.Add(ColorRgba.Parse(theme.Ink).WithAlpha(0x29).ToHex()); // categorical swatch inset edge
             tokens.Add(ColorRgba.Parse(theme.Accent).Over(ColorRgba.Parse(theme.Surface), 0x55).ToHex()); // quartile strip, composited onto the surface
-            var cards = Cards().Append(new CardSpec { Id = "title", Kind = CardKind.Title, Title = "Heading", Background = TitleBackground.Card }).Append(DistributionTests.PaintFixture()).ToArray();
+            var cards = Cards().Append(new CardSpec { Id = "title", Kind = CardKind.Title, Title = "Heading", Background = TitleBackground.Card }).Append(DistributionTests.PaintFixture())
+                .Concat(ColouredCards()).ToArray();
             Assert.Equal(Enum.GetValues<CardKind>().Order(), cards.Select(c => c.Kind).Distinct().Order());
             foreach (var card in cards)
             {
@@ -142,7 +143,9 @@ public sealed class ThemeTests
                 var canvas = new RecordingCanvas();
                 CardPainter.Paint(canvas, card, theme);
                 Assert.Contains(theme.Surface, canvas.Colors);
-                Assert.All(canvas.Colors, color => Assert.True(tokens.Contains(color) || card.Colors.Contains(color), $"{theme.Name}/{card.Kind}: unexpected {color}"));
+                // A coloured Line fills its area with its own colour, composited faintly onto the surface.
+                var derived = card.Kind == CardKind.Line && card.Colors.Length == 1 ? ColorRgba.Parse(card.Colors[0]).Over(ColorRgba.Parse(theme.Surface), 0x24).ToHex() : null;
+                Assert.All(canvas.Colors, color => Assert.True(tokens.Contains(color) || card.Colors.Contains(color) || color == derived, $"{theme.Name}/{card.Kind}: unexpected {color}"));
                 if (card.SelectedKeys.Length > 0 && card.Kind is CardKind.Bar or CardKind.Table or CardKind.Legend)
                 {
                     Assert.Contains(theme.Highlight, canvas.Colors);
@@ -255,6 +258,17 @@ public sealed class ThemeTests
             if (card.Kind == CardKind.Table) yield return spec with { Id = card.Id + "-sorted", HoverKey = TableSort.Key(0), SortColumn = 0, SortDescending = true };
         }
         yield return new() { Id = "signed", Kind = CardKind.Bar, Values = [-.5, null, 1.2], Labels = ["A", "B", "C"], Keys = ["a", "b", "c"], HoverKey = "b" };
+    }
+
+    /// <summary>Cards with author colours and a scrolling legend: colours come from the card or the theme only.</summary>
+    private static IEnumerable<CardSpec> ColouredCards()
+    {
+        yield return new() { Id = "c-metric", Kind = CardKind.Metric, Title = "Mass", Value = "24.8", Colors = ["#3A7D44"] };
+        yield return new() { Id = "c-line", Kind = CardKind.Line, Values = [1, 3, 2], Labels = ["1", "2", "3"], Keys = ["a", "b", "c"], Colors = ["#3A7D44"], SelectedKeys = ["b"] };
+        yield return new() { Id = "c-bar", Kind = CardKind.Bar, Values = [1, 2], Labels = ["A", "B"], Keys = ["a", "b"], Colors = ["#3A7D44"] };
+        yield return new() { Id = "c-table", Kind = CardKind.Table, Headers = ["Name"], Rows = [new("a", ["A"]), new("b", ["B"])], Colors = ["#3A7D44", ""] };
+        yield return new() { Id = "c-legend", Kind = CardKind.Legend, Title = "Many", Colors = Enumerable.Range(0, 20).Select(i => $"#{i * 10:X2}7D44").ToArray(),
+            Labels = Enumerable.Range(0, 20).Select(i => $"Row {i}").ToArray(), Keys = Enumerable.Range(0, 20).Select(i => $"k{i}").ToArray(), ScrollOffset = 2 };
     }
 
     private sealed class RecordingCanvas : ICanvas2D

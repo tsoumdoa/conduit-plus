@@ -72,8 +72,10 @@ public static class CardMeasure
     };
     private static HitRegion[] LegendHits(CardSpec c, Theme t)
     {
-        var width = Measure(c, t).Width;
-        return c.Keys.Select((key, i) => new HitRegion(key, t.Padding, BodyTop + i * t.RowHeight, width - 2 * t.Padding, t.RowHeight)).ToArray();
+        // Only visible rows are hit regions; region i is the i-th row on screen. Keep clear of the scrollbar.
+        var width = Measure(c, t).Width - 2 * t.Padding - (TableScroll.CanScroll(c) ? TableScroll.BarWidth + 4 : 0);
+        return c.Keys.Skip(TableScroll.Offset(c)).Take(TableScroll.Visible(c))
+            .Select((key, i) => new HitRegion(key, t.Padding, BodyTop + i * t.RowHeight, width, t.RowHeight)).ToArray();
     }
 }
 

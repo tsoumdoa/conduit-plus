@@ -23,7 +23,7 @@ public sealed class DistributionComponent() : CardComponent("Distribution", "Dis
         p.AddTextParameter("Unit", "U", "Value unit", GH_ParamAccess.item, "");
         p.AddParameter(new Param_TextOption(), "Slot", "S", "Right-click to choose a position", GH_ParamAccess.item);
         p.AddGenericParameter("Scale", "Sc", "Legend output from Colour Scale", GH_ParamAccess.item);
-        p.AddColourParameter("Colors", "C", "One colour per value; overrides Scale fills", GH_ParamAccess.list);
+        p.AddColourParameter("Colours", "C", "One colour per value; overrides Scale fills", GH_ParamAccess.list);
         p.AddNumberParameter("Thresholds", "Th", "Threshold values", GH_ParamAccess.list);
         p.AddColourParameter("Threshold colours", "TC", "One colour or one per threshold", GH_ParamAccess.list);
         p.AddParameter(new Param_TextOption { Options = [new("Above", "Above"), new("Below", "Below")] },

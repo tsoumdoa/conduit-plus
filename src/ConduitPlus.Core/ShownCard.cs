@@ -10,9 +10,9 @@ public static class ShownCard
     {
         bool Fits(CardForm form) => FormMeasure.Size(card, theme, form, measure).Height <= maxHeightDesignUnits;
         if (Fits(CardForm.None)) return CardForm.None;
-        if (card.Kind is CardKind.Table or CardKind.Bar)
+        if (TableScroll.IsScrollableKind(card))
         {
-            var rows = card.Kind == CardKind.Table ? Math.Min(card.RowLimit, card.Rows.Length) : Math.Min(card.RowLimit, card.Values.Length);
+            var rows = Math.Min(card.RowLimit, TableScroll.RowCount(card));
             for (var n = rows; n >= 3; n--) if (Fits(new(n))) return new(n);
             return CardForm.None;
         }

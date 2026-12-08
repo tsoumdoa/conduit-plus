@@ -14,7 +14,7 @@ public static class FormMeasure
     {
         if (c.Kind == CardKind.Title) return TitleMetrics.Layout(c with { Form = f }, t, measure).Size;
         var text = c.Kind == CardKind.Text ? TextMetrics.Layout(c, t, measure) : null;
-        var width = c.Kind == CardKind.Legend && !c.Min.HasValue ? LegendCardPainter.CategoricalWidth(c, t, measure) : c.Width;
+        var width = c.Kind == CardKind.Legend && !c.Min.HasValue ? LegendCardPainter.CategoricalWidth(c with { Form = f }, t, measure) : c.Width;
         return new(width, c.Kind switch
         {
             CardKind.Table => 48 + (Math.Min(Math.Min(c.RowLimit, c.Rows.Length), f.VisibleRows ?? int.MaxValue) + 1) * t.RowHeight,
@@ -22,7 +22,7 @@ public static class FormMeasure
             CardKind.Distribution => 170 + Distribution.Geometry(c, t).Plot.Y,
             CardKind.Line => f.Compact ? 140 : 220,
             CardKind.Metric => f.Compact ? 48 : 92,
-            CardKind.Legend => c.Min.HasValue ? (f.Compact ? LegendCardPainter.GradientCompactHeight : LegendCardPainter.GradientHeight) + LegendCardPainter.ThresholdHeight(c with { Form = f }, t) : 48 + c.Colors.Length * t.RowHeight,
+            CardKind.Legend => c.Min.HasValue ? (f.Compact ? LegendCardPainter.GradientCompactHeight : LegendCardPainter.GradientHeight) + LegendCardPainter.ThresholdHeight(c with { Form = f }, t) : 48 + TableScroll.Visible(c with { Form = f }) * t.RowHeight,
             _ => f.Compact ? text!.Top + Math.Min(2, text.Lines.Length) * text.LineHeight + t.Padding : text!.Height
         } + TableScroll.FooterHeight(c with { Form = f }, t));
     }
@@ -237,15 +237,15 @@ public static class ViewportLayout
             foreach (var p in owners) zoom[p.Owner] = Math.Max(o.MinZoom, Snap(initial[p.Owner] * multiplier));
             fits = Fit(false);
         }
-        (CardKind Kind, int? Rows, string Name)[] compact = [(CardKind.Table,5,"Tables5"),(CardKind.Bar,10,"Bars10"),(CardKind.Title,2,"TitleDescriptions2"),(CardKind.Line,null,"Line"),(CardKind.Legend,null,"GradientLegend"),(CardKind.Text,null,"Text2"),(CardKind.Metric,null,"Metric"),(CardKind.Bar,6,"Bars6"),(CardKind.Table,3,"Tables3"),(CardKind.Title,0,"TitleDescriptions0")];
+        (CardKind Kind, int? Rows, string Name)[] compact = [(CardKind.Table,5,"Tables5"),(CardKind.Bar,10,"Bars10"),(CardKind.Legend,10,"Legends10"),(CardKind.Title,2,"TitleDescriptions2"),(CardKind.Line,null,"Line"),(CardKind.Legend,null,"GradientLegend"),(CardKind.Text,null,"Text2"),(CardKind.Metric,null,"Metric"),(CardKind.Bar,6,"Bars6"),(CardKind.Legend,6,"Legends6"),(CardKind.Table,3,"Tables3"),(CardKind.Title,0,"TitleDescriptions0")];
         if (o.EnableCompact) foreach (var step in compact)
         {
             if (fits) break;
             var changed = false;
-            foreach (var x in items.Where(x => x.C.Kind == step.Kind && (step.Kind != CardKind.Legend || x.C.Min.HasValue)))
+            foreach (var x in items.Where(x => x.C.Kind == step.Kind && (step.Kind != CardKind.Legend || x.C.Min.HasValue == step.Rows is null)))
             {
                 var key = (x.P.Owner, x.C.Id);
-                var next = x.C.Kind == CardKind.Title ? forms[key] with { DescriptionLines = step.Rows } : step.Rows is { } n ? new CardForm(Math.Min(n, x.C.Kind == CardKind.Table ? Math.Min(x.C.MaxRows,x.C.Rows.Length) : x.C.Values.Length)) : new CardForm(null,true);
+                var next = x.C.Kind == CardKind.Title ? forms[key] with { DescriptionLines = step.Rows } : step.Rows is { } n ? new CardForm(Math.Min(n, x.C.Kind == CardKind.Table ? Math.Min(x.C.MaxRows,x.C.Rows.Length) : x.C.Kind == CardKind.Legend ? x.C.Colors.Length : x.C.Values.Length)) : new CardForm(null,true);
                 if (FormMeasure.Size(x.C,x.P.Theme,next,r.Measure) == MeasureDesign(x)) continue;
                 forms[key] = next; changed = true;
             }
