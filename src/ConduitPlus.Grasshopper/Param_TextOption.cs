@@ -1,3 +1,4 @@
+using System.Drawing;
 using System.Windows.Forms;
 using ConduitPlus.Core;
 using Grasshopper.Kernel;
@@ -12,6 +13,8 @@ public sealed class Param_TextOption : Param_String
     public override GH_Exposure Exposure => GH_Exposure.hidden;
     public Func<IReadOnlyList<InputOption>>? OptionsProvider { get; init; }
     public IReadOnlyList<InputOption> Options { get; init; } = InputOptions.Slots;
+    /// <summary>Optional menu image per option, such as a palette preview strip.</summary>
+    public Func<InputOption, Bitmap?>? SwatchProvider { get; init; }
     /// <summary>True when a wire or a right-click/persistent value supplies this input.</summary>
     public bool HasValue => SourceCount > 0 || PersistentData.DataCount > 0;
     public override void AppendAdditionalMenuItems(ToolStripDropDown menu)
@@ -24,8 +27,22 @@ public sealed class Param_TextOption : Param_String
         {
             if (group is not null && group != option.Group) Menu_AppendSeparator(menu);
             group = option.Group;
-            Menu_AppendItem(menu, option.Label, (_, _) => ApplyOption(option), SourceCount == 0,
+            var item = Menu_AppendItem(menu, option.Label, (_, _) => ApplyOption(option), SourceCount == 0,
                 SourceCount == 0 && PersistentData.DataCount <= 1 && option.Matches(current));
+            if (SwatchProvider is not null) AddSwatch(item, option);
+        }
+    }
+    private void AddSwatch(ToolStripMenuItem item, InputOption option)
+    {
+        // A preview is decoration: a host whose menus cannot show images (or a failed render) keeps the plain item.
+        try
+        {
+            if (SwatchProvider?.Invoke(option) is not { } swatch) return;
+            item.Image = swatch;
+            item.ImageScaling = ToolStripItemImageScaling.None;
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or NotSupportedException or NotImplementedException or System.Runtime.InteropServices.ExternalException)
+        {
         }
     }
     public void ApplyOption(InputOption option)

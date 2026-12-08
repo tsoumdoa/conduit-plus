@@ -61,11 +61,11 @@ public static class ColourScale
         }
         ValidateColour(below, "Below"); ValidateColour(above, "Above");
         var messages = new List<ColourMessage>();
-        var scheme = Palettes.Resolve(palette, "Blue", messages);
+        var scheme = Palettes.Resolve(palette, "Teal", messages);
         if (scheme.Kind == PaletteKind.Categorical && scheme.Name != "Custom")
         {
-            messages.Add(new(ColourMessageLevel.Warning, $"'{scheme.Name}' is a category palette; using Blue. Choose a sequential, diverging or Status palette."));
-            scheme = Palettes.Resolve(["Blue"], "Blue", []);
+            messages.Add(new(ColourMessageLevel.Warning, $"'{scheme.Name}' is a category palette; using Teal. Choose a sequential, diverging or Status palette."));
+            scheme = Palettes.Resolve(["Teal"], "Teal", []);
         }
         var finite = values.Where(v => v.HasValue && double.IsFinite(v.Value)).Select(v => v!.Value).ToArray();
         if (finite.Length == 0 && (!min.HasValue || !max.HasValue))

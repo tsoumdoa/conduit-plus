@@ -40,9 +40,8 @@ public sealed class ColourHelperReviewTests
         var i = 0;
         while (i < positions.Length - 2 && t > positions[i + 1]) i++;
         var u = (t - positions[i]) / (positions[i + 1] - positions[i]);
-        var a = ColorRgba.Parse(legend.Colors[i]); var b = ColorRgba.Parse(legend.Colors[i + 1]);
-        byte Mix(byte x, byte y) => (byte)Math.Round(x * (1 - u) + y * u, MidpointRounding.AwayFromZero);
-        return new(Mix(a.R, b.R), Mix(a.G, b.G), Mix(a.B, b.B));
+        // Renderers blend adjacent stops in OKLab, exactly as the mapping does between palette knots.
+        return ColourGradient.Interpolate(ColorRgba.Parse(legend.Colors[i]), ColorRgba.Parse(legend.Colors[i + 1]), u);
     }
 
     [Theory]
@@ -198,8 +197,8 @@ public sealed class ColourHelperReviewTests
     public void ScaleWarnsAndFallsBackFromNamedCategorical(string palette)
     {
         var scale = ColourScale.Create([0, 1], [palette]);
-        Assert.Equal("Blue", scale.Palette.Name);
-        Assert.Equal($"'{palette}' is a category palette; using Blue. Choose a sequential, diverging or Status palette.", Assert.Single(scale.Messages).Text);
+        Assert.Equal("Teal", scale.Palette.Name);
+        Assert.Equal($"'{palette}' is a category palette; using Teal. Choose a sequential, diverging or Status palette.", Assert.Single(scale.Messages).Text);
         Assert.Equal("Custom", ColourScale.Create([0, 1], ["#000000", "#FFFFFF"]).Palette.Name);
     }
 }

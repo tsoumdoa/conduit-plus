@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.Globalization;
 using ConduitPlus.Core;
+using GH_IO.Serialization;
 using Grasshopper.Kernel;
 using Grasshopper.Kernel.Data;
 using Grasshopper.Kernel.Types;
@@ -21,10 +22,21 @@ public abstract class DemoArchitectureComponent(string name, string nickname, st
 
 public sealed class DemoRoomsComponent : DemoArchitectureComponent
 {
+    private const string StatusColoursName = "Status colours";
+    private const string TypeColoursName = "Type colours";
+    private const string TypeColoursDescription = "Room type colours (Programme style) for Legend and preview";
     private Bitmap? _icon;
     public DemoRoomsComponent() : base("Demo Rooms", "Rooms", "Schematic rooms in metres; fictitious area minima, not building regulations. GIA omits wall thickness.") { }
     public override Guid ComponentGuid => new("a7f32adb-ce5f-49c8-a33f-e3834a0ae210");
     protected override Bitmap Icon => _icon ??= ConduitIcons.Create(ComponentIcon.Rooms);
+    public override bool Read(GH_IReader reader)
+    {
+        var result = base.Read(reader);
+        Params.Output[9].Name = StatusColoursName;
+        Params.Output[11].Name = TypeColoursName;
+        Params.Output[11].Description = TypeColoursDescription;
+        return result;
+    }
     protected override void RegisterInputParams(GH_InputParamManager p) => p.AddNumberParameter("Plan scale", "S", "Scale XY geometry (0.5–2); area requirements stay fixed", GH_ParamAccess.item, 1);
     protected override void RegisterOutputParams(GH_OutputParamManager p)
     {
@@ -37,9 +49,9 @@ public sealed class DemoRoomsComponent : DemoArchitectureComponent
         p.AddNumberParameter("Net to gross", "NG", "Non-circulation area / GIA, percent", GH_ParamAccess.item);
         p.AddNumberParameter("Circulation", "C", "Circulation / GIA, percent", GH_ParamAccess.item);
         p.AddIntegerParameter("Failing rooms", "F", "Count below illustrative minimum", GH_ParamAccess.item);
-        p.AddColourParameter("Status colors", "SC", "Bad for negative deltas, Good otherwise", GH_ParamAccess.list);
+        p.AddColourParameter(StatusColoursName, "SC", "Bad for negative deltas, Good otherwise", GH_ParamAccess.list);
         p.AddTextParameter("Types", "T", "Distinct room types for Legend", GH_ParamAccess.list);
-        p.AddColourParameter("Type colors", "TC", "Room type colors for Legend and preview", GH_ParamAccess.list);
+        p.AddColourParameter(TypeColoursName, "TC", TypeColoursDescription, GH_ParamAccess.list);
         p.AddNumberParameter("Areas", "A", "Area per room, m²", GH_ParamAccess.list);
         p.AddNumberParameter("Required areas", "RA", "Illustrative minimum per room type, m²", GH_ParamAccess.list);
         p.AddTextParameter("Room types", "RT", "Type per room", GH_ParamAccess.list);
@@ -77,10 +89,19 @@ public sealed class DemoRoomsComponent : DemoArchitectureComponent
 
 public sealed class DemoMassingComponent : DemoArchitectureComponent
 {
+    private const string UseColoursName = "Use colours";
+    private const string UseColoursDescription = "Legend colours (Programme style)";
     private Bitmap? _icon;
     public DemoMassingComponent() : base("Demo Massing", "Massing", "Schematic zoning study in metres; fictitious planning limits and whole-floorplate GFA.") { }
     public override Guid ComponentGuid => new("a7f32adb-ce5f-49c8-a33f-e3834a0ae211");
     protected override Bitmap Icon => _icon ??= ConduitIcons.Create(ComponentIcon.Massing);
+    public override bool Read(GH_IReader reader)
+    {
+        var result = base.Read(reader);
+        Params.Output[9].Name = UseColoursName;
+        Params.Output[9].Description = UseColoursDescription;
+        return result;
+    }
     protected override void RegisterInputParams(GH_InputParamManager p) => p.AddIntegerParameter("Extra floors", "F", "Add floors to every block (-1–5)", GH_ParamAccess.item, 0);
     protected override void RegisterOutputParams(GH_OutputParamManager p)
     {
@@ -93,7 +114,7 @@ public sealed class DemoMassingComponent : DemoArchitectureComponent
         p.AddNumberParameter("FAR", "FAR", "GFA / 8000 m² site; allowed FAR 2.0", GH_ParamAccess.item);
         p.AddTextParameter("Uses", "U", "Distinct uses", GH_ParamAccess.list);
         p.AddNumberParameter("GFA by use", "GU", "Whole floorplate GFA by use, m²", GH_ParamAccess.list);
-        p.AddColourParameter("Use colors", "UC", "Legend colors", GH_ParamAccess.list);
+        p.AddColourParameter(UseColoursName, "UC", UseColoursDescription, GH_ParamAccess.list);
         p.AddCurveParameter("Site", "S", "100 × 80 m site boundary; unlinked", GH_ParamAccess.item);
         p.AddIntegerParameter("Height failures", "HF", "Blocks exceeding 30 m", GH_ParamAccess.item);
         p.AddIntegerParameter("Floors", "F", "Floor count per block", GH_ParamAccess.list);
@@ -133,7 +154,8 @@ public sealed class DemoMassingComponent : DemoArchitectureComponent
 
 internal static class DemoArchitectureRows
 {
-    internal static Color[] TypeColors => [Color.FromArgb(99, 138, 210), Color.FromArgb(228, 169, 88), Color.FromArgb(115, 169, 117), Color.FromArgb(104, 183, 190), Color.FromArgb(177, 139, 195), Color.FromArgb(170, 170, 170)];
+    /// <summary>The first five Programme colours, plus Programme's slate grey (index 7) for the sixth slot (Circulation).</summary>
+    internal static Color[] TypeColors => Palettes.Styles[0].Take(5).Append(Palettes.Styles[0].Colours[7]).Select(ColorTranslator.FromHtml).ToArray();
     internal static GH_Structure<GH_String> Create(IEnumerable<string[]> rows)
     {
         var tree = new GH_Structure<GH_String>(); int i = 0;

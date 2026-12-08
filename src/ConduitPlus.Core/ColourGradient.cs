@@ -1,6 +1,6 @@
 namespace ConduitPlus.Core;
 
-/// <summary>Authoritative piecewise interpolation in sRGB bytes, for model and renderers.</summary>
+/// <summary>Authoritative piecewise interpolation in OKLab, for model and renderers (GDI, PDF and legends share it).</summary>
 public sealed class ColourGradient
 {
     private readonly ColorRgba[] _colours;
@@ -42,10 +42,6 @@ public sealed class ColourGradient
         }
     }
 
-    public static ColorRgba Interpolate(ColorRgba a, ColorRgba b, double fraction)
-    {
-        var t = Math.Clamp(fraction, 0, 1);
-        byte Mix(byte x, byte y) => (byte)Math.Round(x + (y - x) * t, MidpointRounding.AwayFromZero);
-        return new(Mix(a.R, b.R), Mix(a.G, b.G), Mix(a.B, b.B), Mix(a.A, b.A));
-    }
+    /// <summary>Perceptual OKLab blend with linear alpha; exact at both ends.</summary>
+    public static ColorRgba Interpolate(ColorRgba a, ColorRgba b, double fraction) => OkColor.Interpolate(a, b, fraction);
 }

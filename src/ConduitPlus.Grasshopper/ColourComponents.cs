@@ -12,6 +12,8 @@ namespace ConduitPlus.Grasshopper;
 public abstract class ColourComponent(string name, string nickname, string description)
     : GH_Component(name, nickname, description, "Conduit+", "Colour")
 {
+    protected const string CategoriesPaletteDescription = "Right-click to choose (default Programme), or set 2–256 of your own colours; more are generated to match if there are more categories";
+    protected const string ScalePaletteDescription = "Right-click to choose (default Teal), or set 2–256 colours as evenly spaced stops; append ' reversed' to a name";
     private Bitmap? _icon;
     protected abstract ComponentIcon IconKind { get; }
     protected override Bitmap Icon => _icon ??= ConduitIcons.Create(IconKind);
@@ -31,7 +33,8 @@ public abstract class ColourComponent(string name, string nickname, string descr
             .SelectMany(s => s.Kind == PaletteKind.Categorical
                 ? new[] { new InputOption(s.Name, s.Name, Palettes.Styles.Contains(s) ? "Diagram styles" : "Categorical") }
                 : new[] { new InputOption(s.Name, s.Name, OrderedGroup(s.Name)), new InputOption(s.Name + " reversed", s.Name + " reversed", OrderedGroup(s.Name)) }).ToArray();
-        var index = p.AddParameter(new Param_TextOption { Options = options }, "Palette", "P", categories ? "Right-click to choose, or set your own colours (one per category, repeating)" : "Right-click to choose, or set 2–32 colours as evenly spaced stops; append ' reversed' to a name", GH_ParamAccess.tree);
+        var index = p.AddParameter(new Param_TextOption { Options = options, SwatchProvider = PaletteSwatches.For }, "Palette", "P", categories
+            ? CategoriesPaletteDescription : ScalePaletteDescription, GH_ParamAccess.tree);
         p[index].Optional = true;
     }
     protected static string[] ReadPalette(IGH_DataAccess da, int index) =>
@@ -78,6 +81,7 @@ public abstract class ColourComponent(string name, string nickname, string descr
 
 public sealed class ColourScaleComponent : ColourComponent
 {
+    private const string ColoursOutputDescription = "One colour per value, preserving paths and empty branches; to Custom Preview or Bar Colours";
     private ColourRangeMode _rangeMode;
     private int _clipPercent = 2;
 
@@ -93,7 +97,10 @@ public sealed class ColourScaleComponent : ColourComponent
         (_rangeMode, _clipPercent) = ColourRangeSettings.FromArchive(
             reader.ItemExists(ColourRangeSettings.ModeKey) ? reader.GetInt32(ColourRangeSettings.ModeKey) : null,
             reader.ItemExists(ColourRangeSettings.ClipKey) ? reader.GetInt32(ColourRangeSettings.ClipKey) : null);
-        return AppendedInputs.Read(this, reader, () => base.Read(reader));
+        var result = AppendedInputs.Read(this, reader, () => base.Read(reader));
+        Params.Input[1].Description = ScalePaletteDescription;
+        Params.Output[0].Description = ColoursOutputDescription;
+        return result;
     }
 
     protected override void AppendAdditionalComponentMenuItems(ToolStripDropDown menu)
@@ -155,7 +162,7 @@ public sealed class ColourScaleComponent : ColourComponent
     }
     protected override void RegisterOutputParams(GH_OutputParamManager p)
     {
-        p.AddColourParameter("Colours", "C", "One colour per value, preserving paths and empty branches; to Custom Preview or Bar Colors", GH_ParamAccess.tree);
+        p.AddColourParameter("Colours", "C", ColoursOutputDescription, GH_ParamAccess.tree);
         p.AddGenericParameter("Legend", "L", "Gradient Legend for Overlay or Canvas Card", GH_ParamAccess.item);
     }
     protected override void SolveInstance(IGH_DataAccess da)
@@ -195,7 +202,10 @@ public sealed class ColourScaleComponent : ColourComponent
 
 public sealed class ColourCategoriesComponent : ColourComponent
 {
+    private const string AssignKey = "AssignMode";
+    private const string CategoryColoursDescription = "One colour per category; to Bar Colours";
     private bool _showCounts = true;
+    private CategoryAssignMode _assignMode = CategoryAssignMode.FirstAppearance;
     public ColourCategoriesComponent() : base("Colour Categories", "ColCat", "Categories to model colours, a Legend and grouped Bar inputs; wire Order to pin colours") { }
     public override Guid ComponentGuid => new("278d5e5a-301f-4c97-b21a-7bea73731c19");
     protected override ComponentIcon IconKind => ComponentIcon.ColourCategories;
@@ -213,17 +223,43 @@ public sealed class ColourCategoriesComponent : ColourComponent
         p.AddColourParameter("Colours", "C", "One colour per item; same tree as Categories", GH_ParamAccess.tree);
         p.AddGenericParameter("Legend", "L", "Categorical Legend for Overlay or Canvas Card", GH_ParamAccess.item);
         p.AddTextParameter("Categories", "Ca", "Distinct categories in legend order; to Bar Labels", GH_ParamAccess.list);
-        p.AddColourParameter("Category colours", "CC", "One colour per category; to Bar Colors", GH_ParamAccess.list);
+        p.AddColourParameter("Category colours", "CC", CategoryColoursDescription, GH_ParamAccess.list);
         p.AddTextParameter("Group keys", "GK", "Selection keys for each category row (generated, unique to this component); to Bar Keys. Empty without Keys", GH_ParamAccess.list);
         p.AddTextParameter("Members", "M", "One branch per category, including empty branches; to Bar Members. Empty without Keys", GH_ParamAccess.tree);
     }
-    public override bool Write(GH_IWriter writer) { writer.SetBoolean("ShowCounts", _showCounts); return base.Write(writer); }
-    public override bool Read(GH_IReader reader) { _showCounts = !reader.ItemExists("ShowCounts") || reader.GetBoolean("ShowCounts"); return base.Read(reader); }
+    public override bool Write(GH_IWriter writer)
+    {
+        writer.SetBoolean("ShowCounts", _showCounts);
+        writer.SetInt32(AssignKey, (int)_assignMode);
+        return base.Write(writer);
+    }
+    public override bool Read(GH_IReader reader)
+    {
+        _showCounts = !reader.ItemExists("ShowCounts") || reader.GetBoolean("ShowCounts");
+        _assignMode = reader.ItemExists(AssignKey) && Enum.IsDefined((CategoryAssignMode)reader.GetInt32(AssignKey))
+            ? (CategoryAssignMode)reader.GetInt32(AssignKey) : CategoryAssignMode.FirstAppearance;
+        var result = base.Read(reader);
+        Params.Input[2].Description = CategoriesPaletteDescription;
+        Params.Output[3].Description = CategoryColoursDescription;
+        return result;
+    }
     protected override void AppendAdditionalComponentMenuItems(ToolStripDropDown menu)
     {
         base.AppendAdditionalComponentMenuItems(menu);
         Menu_AppendSeparator(menu);
         Menu_AppendItem(menu, "Show counts", (_, _) => { RecordUndoEvent("Show counts"); _showCounts = !_showCounts; ExpireSolution(true); }, true, _showCounts);
+        // Only applies without Order: a wired Order always sets rows and colours.
+        var assign = Menu_AppendItem(menu, "Assign by").DropDown;
+        void AddMode(string label, CategoryAssignMode mode) => Menu_AppendItem(assign, label, (_, _) =>
+        {
+            if (_assignMode == mode) return;
+            RecordUndoEvent("Assign by");
+            _assignMode = mode;
+            ExpireSolution(true);
+        }, true, _assignMode == mode);
+        AddMode("First appearance", CategoryAssignMode.FirstAppearance);
+        AddMode("Alphabetical", CategoryAssignMode.Alphabetical);
+        AddMode("Stable name", CategoryAssignMode.StableHash);
     }
     protected override void SolveInstance(IGH_DataAccess da)
     {
@@ -239,7 +275,7 @@ public sealed class ColourCategoriesComponent : ColourComponent
         {
             var result = ColourCategories.Create(tree.Branches.SelectMany(b => b.Select(v => v?.Value)).ToArray(),
                 hasKeys ? keys?.Branches.SelectMany(b => b.Select(v => v?.Value)).ToArray() ?? [] : null,
-                ReadPalette(da, 2), order, title, _showCounts, CardId, ReadSlot(da, 5), InstanceGuid.ToString("N")[..8]);
+                ReadPalette(da, 2), order, title, _showCounts, CardId, ReadSlot(da, 5), InstanceGuid.ToString("N")[..8], _assignMode);
             var members = new GH_Structure<GH_String>();
             for (var i = 0; i < result.Members.Length; i++)
             {
@@ -256,33 +292,73 @@ public sealed class ColourCategoriesComponent : ColourComponent
 
 public sealed class ColourPaletteComponent : ColourComponent
 {
-    public ColourPaletteComponent() : base("Colour Palette", "ColPal", "A stable set of diagram colours; grow Count without changing the first colours") { }
+    private const string OrderKey = "OrderMode";
+    private const string StyleDescription = "Right-click to choose a diagram style, or set 2–256 of your own colours to extend; a typed scale name is sampled evenly";
+    private const string CountDescription = "How many colours (0–256; zero gives empty outputs)";
+    private const string ShiftDescription = "Start further along the style (Shift + Count up to 256); negative or longer shifts wrap";
+    private const string ColoursDescription = "N distinct colours; with Order Stable prefix, the first N stay the same when Count grows";
+    private PaletteOrderMode _orderMode = PaletteOrderMode.Stable;
+    public ColourPaletteComponent() : base("Colour Palette", "ColPal", "Distinct diagram colours that never repeat; by default, growing Count keeps the first colours") { }
     public override Guid ComponentGuid => new("907c17a3-fdf5-4d8b-9ab6-10400ae88ed2");
     protected override ComponentIcon IconKind => ComponentIcon.ColourPalette;
     public override IEnumerable<string> Keywords => ["color", "palette", "swatch", "diagram", "scheme"];
     protected override void RegisterInputParams(GH_InputParamManager p)
     {
         var style = new Param_TextOption { Options = Palettes.Styles.Select(s => new InputOption(s.Name, s.Name, "Diagram styles"))
-            .Append(new InputOption("Categorical", "Categorical", "Categorical")).ToArray() };
-        p.AddParameter(style, "Style", "S", "Right-click to choose a diagram style; a typed scale name is sampled evenly", GH_ParamAccess.item);
+            .Append(new InputOption("Categorical", "Categorical", "Categorical")).ToArray(), SwatchProvider = PaletteSwatches.For };
+        // Tree access takes a style name or 2–256 seed colours; files saved with item access are upgraded in Read.
+        p.AddParameter(style, "Style", "S", StyleDescription, GH_ParamAccess.tree);
         style.PersistentData.Append(new GH_String("Programme")); p[0].Optional = true;
-        p.AddIntegerParameter("Count", "N", "How many colours (0–256; zero gives empty outputs)", GH_ParamAccess.item, 8);
-        p.AddIntegerParameter("Shift", "Sh", "Start further along the style; wraps in either direction", GH_ParamAccess.item, 0); p[2].Optional = true;
+        p.AddIntegerParameter("Count", "N", CountDescription, GH_ParamAccess.item, 8);
+        p.AddIntegerParameter("Shift", "Sh", ShiftDescription, GH_ParamAccess.item, 0); p[2].Optional = true;
     }
     protected override void RegisterOutputParams(GH_OutputParamManager p)
     {
-        p.AddColourParameter("Colours", "C", "N colours; diagram styles keep the first N when Count grows", GH_ParamAccess.list);
+        p.AddColourParameter("Colours", "C", ColoursDescription, GH_ParamAccess.list);
         p.AddTextParameter("Hex", "H", "The same colours as #RRGGBB text", GH_ParamAccess.list);
+    }
+    public override bool Write(GH_IWriter writer)
+    {
+        writer.SetInt32(OrderKey, (int)_orderMode);
+        return base.Write(writer);
+    }
+    public override bool Read(GH_IReader reader)
+    {
+        _orderMode = reader.ItemExists(OrderKey) && Enum.IsDefined((PaletteOrderMode)reader.GetInt32(OrderKey))
+            ? (PaletteOrderMode)reader.GetInt32(OrderKey) : PaletteOrderMode.Stable;
+        var read = base.Read(reader);
+        // Files from before custom seed colours archived Style with item access.
+        Params.Input[0].Access = GH_ParamAccess.tree;
+        Params.Input[0].Description = StyleDescription;
+        Params.Input[1].Description = CountDescription;
+        Params.Input[2].Description = ShiftDescription;
+        Params.Output[0].Description = ColoursDescription;
+        return read;
+    }
+    protected override void AppendAdditionalComponentMenuItems(ToolStripDropDown menu)
+    {
+        base.AppendAdditionalComponentMenuItems(menu);
+        Menu_AppendSeparator(menu);
+        var order = Menu_AppendItem(menu, "Order").DropDown;
+        void AddMode(string label, PaletteOrderMode mode) => Menu_AppendItem(order, label, (_, _) =>
+        {
+            if (_orderMode == mode) return;
+            RecordUndoEvent("Order");
+            _orderMode = mode;
+            ExpireSolution(true);
+        }, true, _orderMode == mode);
+        AddMode("Stable prefix", PaletteOrderMode.Stable);
+        AddMode("Even spread", PaletteOrderMode.Spread);
     }
     protected override void SolveInstance(IGH_DataAccess da)
     {
-        string style = "Programme"; int count = 8, shift = 0;
-        da.GetData(0, ref style);
+        int count = 8, shift = 0;
+        var style = ReadPalette(da, 0);
         if (!da.GetData(1, ref count)) return;
         da.GetData(2, ref shift);
         try
         {
-            var result = DiagramPalette.Create(style, count, shift);
+            var result = DiagramPalette.CreateFromPalette(style, count, shift, _orderMode);
             da.SetDataList(0, result.Colours.Select(Colour)); da.SetDataList(1, result.Colours); Messages(result.Messages);
         }
         catch (ArgumentException e) { AddRuntimeMessage(GH_RuntimeMessageLevel.Error, e.Message); }

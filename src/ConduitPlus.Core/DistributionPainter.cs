@@ -25,6 +25,8 @@ internal static class DistributionPainter
             var end = threshold.Side == ThresholdSide.Above ? right : mark.Tick;
             canvas.Rect(new(left, plot.Y, end - left, plot.Height), ColorRgba.Parse(threshold.Colour).Over(ColorRgba.Parse(theme.Surface), 0x18).ToHex());
         }
+        // Same inset edge as categorical legend swatches, so pale category colours keep a visible boundary.
+        var edge = ColorRgba.Parse(theme.Ink).WithAlpha(0x29).ToHex();
         var selected = card.SelectedKeys.ToHashSet(StringComparer.Ordinal);
         var hoveredMembers = card.HoveredKeys.ToHashSet(StringComparer.Ordinal);
         foreach (var mark in layout.Marks)
@@ -38,6 +40,7 @@ internal static class DistributionPainter
                 canvas.RoundedRect(rect, rect.Width / 2, hovered || selected.Contains(hit.Key) ? accent : Fill(mark.Members[0]));
                 if (hovered || selected.Contains(hit.Key))
                     canvas.RoundedRect(new(rect.X + 1, rect.Y + 1, rect.Width - 2, rect.Height - 2), rect.Width / 2 - 1, Fill(mark.Members[0]));
+                else InsetEdge(canvas, rect, rect.Width / 2, edge);
                 continue;
             }
             var step = rect.Height / mark.Members.Length;
@@ -53,6 +56,7 @@ internal static class DistributionPainter
                     start = end;
                 }
             }
+            if (!hovered) InsetEdge(canvas, rect, 0, edge);
             var count = 0;
             for (var j = 0; j < mark.Members.Length; j++)
             {
@@ -106,6 +110,13 @@ internal static class DistributionPainter
             canvas.Line(new(median, bottom + 20), new(median, bottom + 32), accent, 2);
             Text("Middle 50%", plot.X, bottom + 33, theme.Muted);
         }
+    }
+
+    /// <summary>A 1px stroke centred half a pixel inside the fill, so the whole edge stays inset.</summary>
+    private static void InsetEdge(ICanvas2D canvas, Rect2 r, double radius, string colour)
+    {
+        if (r.Width < 2 || r.Height < 2) return;
+        canvas.Polyline(ThemePainter.Outline(new(r.X + .5, r.Y + .5, r.Width - 1, r.Height - 1), Math.Max(0, radius - .5)), colour);
     }
 
     private static void Outline(ICanvas2D canvas, Rect2 r, string accent)
