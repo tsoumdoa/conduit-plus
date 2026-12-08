@@ -38,6 +38,31 @@ internal static class ColourHostChecks
                     (n != 0 || !colPal.RuntimeMessages(GH_RuntimeMessageLevel.Warning).Any()),
                     "Valid Counts must produce matching Colours/Hex outputs; zero must be empty without an error or warning.");
         }
+        Require(colPal.Params.Input[0].Access == GH_ParamAccess.tree, "Style must take a tree (a name or custom seed colours).");
+        Text(colPal, 0, "#112233", "#445566", "#778899");
+        count.PersistentData.Clear(); count.PersistentData.Append(new GH_Integer(5)); count.ExpireSolution(false);
+        doc.NewSolution(false);
+        var seeded = Hex();
+        Require(seeded.Length == 5 && seeded.Take(3).SequenceEqual(new[] { "#112233", "#445566", "#778899" }) && seeded.Distinct().Count() == 5 &&
+            colPal.RuntimeMessages(GH_RuntimeMessageLevel.Remark).Contains("Custom palette has 3 colours; 2 more generated to match.") &&
+            !colPal.RuntimeMessages(GH_RuntimeMessageLevel.Error).Any(),
+            "Custom Style seeds must lead and extend without repeating: " + string.Join(" ", seeded));
+        // Old files archived Style with item access; reopening must still give a tree. Order mode survives archive.
+        Text(colPal, 0, "Programme");
+        count.PersistentData.Clear(); count.PersistentData.Append(new GH_Integer(20)); count.ExpireSolution(false);
+        var paletteArchive = new GH_IO.Serialization.GH_LooseChunk("Palette");
+        Require(colPal.Write(paletteArchive), "Colour Palette must archive.");
+        paletteArchive.SetInt32("OrderMode", (int)PaletteOrderMode.Spread);
+        (paletteArchive.FindChunk("param_input", 0) as GH_IO.Serialization.GH_IWriter)?.SetInt32("Access", (int)GH_ParamAccess.item);
+        var spread = Add(new ColourPaletteComponent());
+        Require(spread.Read(paletteArchive) && spread.Params.Input[0].Access == GH_ParamAccess.tree, "Reopened Colour Palette must keep tree Style access.");
+        spread.NewInstanceGuid();
+        spread.ExpireSolution(false); doc.NewSolution(false);
+        var spreadHex = spread.Params.Output[1].VolatileData.AllData(true).Cast<GH_String>().Select(s => s.Value).ToArray();
+        Require(spreadHex.SequenceEqual(Palettes.Styles[0].Take(20, mode: PaletteOrderMode.Spread)),
+            "Order: Even spread must reopen from the archive.");
+        count.PersistentData.Clear(); count.PersistentData.Append(new GH_Integer(8)); count.ExpireSolution(false);
+        doc.NewSolution(false);
         var wiredScale = Add(new ColourScaleComponent());
         ((Param_Number)wiredScale.Params.Input[0]).PersistentData.AppendRange(new[] { new GH_Number(0), new GH_Number(1) });
         var styleSource = Add(new Param_String());
@@ -47,9 +72,9 @@ internal static class ColourHostChecks
             styleSource.PersistentData.Clear(); styleSource.PersistentData.Append(new GH_String(name)); styleSource.ExpireSolution(false);
             doc.NewSolution(false);
             Require(wiredScale.RuntimeMessages(GH_RuntimeMessageLevel.Warning).Contains(
-                $"'{name}' is a category palette; using Blue. Choose a sequential, diverging or Status palette.") &&
+                $"'{name}' is a category palette; using Teal. Choose a sequential, diverging or Status palette.") &&
                 !wiredScale.RuntimeMessages(GH_RuntimeMessageLevel.Error).Any(),
-                "A wired category palette must warn and fall back to Blue.");
+                "A wired category palette must warn and fall back to Teal.");
         }
         Require(scale.RuntimeMessages(GH_RuntimeMessageLevel.Warning).Contains("Connect Values (or set Min and Max).") &&
             cat.RuntimeMessages(GH_RuntimeMessageLevel.Warning).Contains("Connect Categories (or set Order)."), "Unwired helpers must warn.");
@@ -81,6 +106,16 @@ internal static class ColourHostChecks
             "Multi-branch Order must produce one categorical legend.");
         Require(Card(cat, 1).Colors.SequenceEqual(new[] { "#123456", "#ABCDEF" }) &&
             !cat.RuntimeMessages(GH_RuntimeMessageLevel.Error).Any(), "Categories must flatten multi-branch Palette.");
+        var assignArchive = new GH_IO.Serialization.GH_LooseChunk("Assign");
+        Require(cat.Write(assignArchive), "Categories must archive.");
+        assignArchive.SetInt32("AssignMode", (int)CategoryAssignMode.Alphabetical);
+        var alphabetical = Add(new ColourCategoriesComponent());
+        Require(alphabetical.Read(assignArchive), "Categories must reopen with Assign by.");
+        alphabetical.NewInstanceGuid();
+        Text(alphabetical, 3);
+        Text(alphabetical, 0, "pear", "fig", "apple"); Text(alphabetical, 1); doc.NewSolution(false);
+        Require(Card(alphabetical, 1).Labels.SequenceEqual(new[] { "apple", "fig", "pear" }), "Assign by Alphabetical must reopen from the archive.");
+        doc.RemoveObject(alphabetical, false);
         var bar = Add(new BarComponent());
         ((Param_Number)bar.Params.Input[0]).PersistentData.AppendRange(new[] { new GH_Number(10), new GH_Number(20) });
         foreach (var (input, output) in new[] { (1, 2), (2, 4), (6, 3), (7, 5) }) bar.Params.Input[input].AddSource(cat.Params.Output[output]);
@@ -101,7 +136,7 @@ internal static class ColourHostChecks
         Require(cat.RuntimeMessages(GH_RuntimeMessageLevel.Error).Any(s => s.Contains("makes one legend per component")) &&
             cat.Params.Output[0].VolatileData.DataCount == 2 && cat.Params.Output[1].VolatileData.DataCount == 1 && cat.Params.Output[5].VolatileData.DataCount == 2,
             "Categories must diagnose extra scalar iterations without merging Members.");
-        Console.WriteLine("Colour GH checks passed: default/cleared Style, Count boundaries, wired categorical scale fallback, unwired warnings, menu, multi-item scalar guards, flattened Palette/Order, grouped Bar membership, archive/reopen and copy identity.");
+        Console.WriteLine("Colour GH checks passed: default/cleared Style, Count boundaries, custom Style seeds, Order/Assign archive, wired categorical scale fallback, unwired warnings, menu, multi-item scalar guards, flattened Palette/Order, grouped Bar membership, archive/reopen and copy identity.");
     }
     private static CardSpec Card(GH_Component component, int output) => component.Params.Output[output].VolatileData.AllData(true).Single().ScriptVariable() as CardSpec
         ?? throw new InvalidOperationException("Missing Card from " + component.Name);

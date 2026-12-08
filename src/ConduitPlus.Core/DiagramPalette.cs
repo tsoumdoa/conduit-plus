@@ -2,32 +2,61 @@ namespace ConduitPlus.Core;
 
 public sealed record DiagramPaletteResult(string[] Colours, ColourMessage[] Messages);
 
-/// <summary>Stable table prefixes for diagram colours, independent of the card theme.</summary>
+/// <summary>
+/// Diagram colours, independent of the card theme. Categorical styles keep their curated lead colours and
+/// grow without repeating; scales are sampled evenly.
+/// </summary>
 public static class DiagramPalette
 {
-    public static DiagramPaletteResult Create(string? style, int count, int shift = 0)
+    public static DiagramPaletteResult Create(string? style, int count, int shift = 0, PaletteOrderMode orderMode = PaletteOrderMode.Stable) =>
+        Create(string.IsNullOrWhiteSpace(style) ? null : [style], count, shift, orderMode);
+
+    /// <summary>A named style (optionally " reversed") or 2–256 custom seed colours; empty uses Programme.</summary>
+    public static DiagramPaletteResult Create(IReadOnlyList<string>? palette, int count, int shift = 0, PaletteOrderMode orderMode = PaletteOrderMode.Stable)
     {
         ColourPalette.ValidateCount(count);
-        if (count == 0) return new([], []);
-        var messages = new List<ColourMessage>();
-        var name = string.IsNullOrWhiteSpace(style) ? "Programme" : style.Trim();
-        var reversed = name.EndsWith(" reversed", StringComparison.OrdinalIgnoreCase);
-        var lookup = reversed ? name[..^9].TrimEnd() : name;
-        var palette = Palettes.All.FirstOrDefault(p => string.Equals(p.Name.Replace('–', '-'), lookup.Replace('–', '-'), StringComparison.OrdinalIgnoreCase));
-        if (palette is null)
+        var values = palette?.Where(v => !string.IsNullOrWhiteSpace(v)).Select(v => v.Trim()).ToArray() ?? [];
+        if (count == 0)
         {
-            messages.Add(new(ColourMessageLevel.Warning, $"Unknown style '{style}'; using Programme. Right-click Style for the list."));
-            palette = Palettes.Styles[0];
-            reversed = false;
+            // Still reject malformed custom colours, but an unknown name has nothing to warn about.
+            if (values.Length > 1) Palettes.Resolve(values, "Programme", []);
+            return new([], []);
         }
-        if (reversed) palette = palette with { Name = palette.Name + " reversed", Colours = [.. palette.Colours.Reverse()] };
-        if (palette.Kind != PaletteKind.Categorical)
-            messages.Add(new(ColourMessageLevel.Remark, $"{palette.Name} is a scale: sampled evenly; Shift is ignored."));
-        else if (count > palette.Colours.Length)
-            messages.Add(new(ColourMessageLevel.Warning, $"{palette.Name} has {palette.Colours.Length} colours; {count} were asked for, so they repeat from the {palette.Colours.Length + 1}{Ordinal(palette.Colours.Length + 1)}." +
-                (palette.Colours.Length < 24 ? " Programme, Primary, Pop and Cool have 24." : "")));
-        return new(palette.Take(count, shift), messages.ToArray());
-    }
+        var messages = new List<ColourMessage>();
+        ColourPalette resolved;
+        if (values.Length <= 1)
+        {
+            var name = values.Length == 0 ? "Programme" : values[0];
+            var reversed = name.EndsWith(" reversed", StringComparison.OrdinalIgnoreCase);
+            var lookup = reversed ? name[..^9].TrimEnd() : name;
+            var named = Palettes.All.FirstOrDefault(p => string.Equals(p.Name.Replace('–', '-'), lookup.Replace('–', '-'), StringComparison.OrdinalIgnoreCase));
+            if (named is null)
+            {
+                if (name.StartsWith('#') || name.Contains(','))
+                    Palettes.Resolve(values, "Programme", messages); // throws: one colour is not a palette
+                messages.Add(new(ColourMessageLevel.Warning, $"Unknown style '{name}'; using Programme. Right-click Style for the list."));
+                named = Palettes.Styles[0];
+                reversed = false;
+            }
+            resolved = reversed ? named with { Name = named.Name + " reversed", Colours = [.. named.Colours.Reverse()] } : named;
+        }
+        else resolved = Palettes.Resolve(values, "Programme", messages);
 
-    private static string Ordinal(int n) => n % 100 is 11 or 12 or 13 ? "th" : (n % 10) switch { 1 => "st", 2 => "nd", 3 => "rd", _ => "th" };
+        if (resolved.Kind != PaletteKind.Categorical)
+        {
+            messages.Add(new(ColourMessageLevel.Remark, $"{resolved.Name} is a scale: sampled evenly; Shift is ignored."));
+            return new(resolved.Take(count), messages.ToArray());
+        }
+        var colours = resolved.Take(count, shift, orderMode);
+        if (resolved.Name == "Custom")
+        {
+            var seeds = resolved.Colours.ToHashSet(StringComparer.Ordinal);
+            var generated = colours.Count(c => !seeds.Contains(c));
+            if (generated > 0)
+                messages.Add(new(ColourMessageLevel.Remark, $"Custom palette has {resolved.Colours.Length} colours; {generated} more generated to match."));
+        }
+        if (count > 24)
+            messages.Add(new(ColourMessageLevel.Remark, $"{count} colours: colours beyond 24 are harder to distinguish at a glance."));
+        return new(colours, messages.ToArray());
+    }
 }

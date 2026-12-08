@@ -37,9 +37,9 @@ public sealed class DemoRoomsComponent : DemoArchitectureComponent
         p.AddNumberParameter("Net to gross", "NG", "Non-circulation area / GIA, percent", GH_ParamAccess.item);
         p.AddNumberParameter("Circulation", "C", "Circulation / GIA, percent", GH_ParamAccess.item);
         p.AddIntegerParameter("Failing rooms", "F", "Count below illustrative minimum", GH_ParamAccess.item);
-        p.AddColourParameter("Status colors", "SC", "Bad for negative deltas, Good otherwise", GH_ParamAccess.list);
+        p.AddColourParameter("Status colours", "SC", "Bad for negative deltas, Good otherwise", GH_ParamAccess.list);
         p.AddTextParameter("Types", "T", "Distinct room types for Legend", GH_ParamAccess.list);
-        p.AddColourParameter("Type colors", "TC", "Room type colors for Legend and preview", GH_ParamAccess.list);
+        p.AddColourParameter("Type colours", "TC", "Room type colours (Programme style) for Legend and preview", GH_ParamAccess.list);
         p.AddNumberParameter("Areas", "A", "Area per room, m²", GH_ParamAccess.list);
         p.AddNumberParameter("Required areas", "RA", "Illustrative minimum per room type, m²", GH_ParamAccess.list);
         p.AddTextParameter("Room types", "RT", "Type per room", GH_ParamAccess.list);
@@ -93,7 +93,7 @@ public sealed class DemoMassingComponent : DemoArchitectureComponent
         p.AddNumberParameter("FAR", "FAR", "GFA / 8000 m² site; allowed FAR 2.0", GH_ParamAccess.item);
         p.AddTextParameter("Uses", "U", "Distinct uses", GH_ParamAccess.list);
         p.AddNumberParameter("GFA by use", "GU", "Whole floorplate GFA by use, m²", GH_ParamAccess.list);
-        p.AddColourParameter("Use colors", "UC", "Legend colors", GH_ParamAccess.list);
+        p.AddColourParameter("Use colours", "UC", "Legend colours (Programme style)", GH_ParamAccess.list);
         p.AddCurveParameter("Site", "S", "100 × 80 m site boundary; unlinked", GH_ParamAccess.item);
         p.AddIntegerParameter("Height failures", "HF", "Blocks exceeding 30 m", GH_ParamAccess.item);
         p.AddIntegerParameter("Floors", "F", "Floor count per block", GH_ParamAccess.list);
@@ -133,7 +133,8 @@ public sealed class DemoMassingComponent : DemoArchitectureComponent
 
 internal static class DemoArchitectureRows
 {
-    internal static Color[] TypeColors => [Color.FromArgb(99, 138, 210), Color.FromArgb(228, 169, 88), Color.FromArgb(115, 169, 117), Color.FromArgb(104, 183, 190), Color.FromArgb(177, 139, 195), Color.FromArgb(170, 170, 170)];
+    /// <summary>The first six Programme colours, as Colour Palette and Colour Categories give them by default.</summary>
+    internal static Color[] TypeColors => Palettes.Styles[0].Take(6).Select(ColorTranslator.FromHtml).ToArray();
     internal static GH_Structure<GH_String> Create(IEnumerable<string[]> rows)
     {
         var tree = new GH_Structure<GH_String>(); int i = 0;

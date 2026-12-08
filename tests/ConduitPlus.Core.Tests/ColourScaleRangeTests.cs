@@ -13,8 +13,8 @@ public sealed class ColourScaleRangeTests
         Assert.Equal(0, result.Min);
         Assert.Equal(10, result.Max);
         Assert.Equal(5, result.Mid);
-        Assert.Equal(["#B4D8F9", "#1F559B", Palettes.Missing], result.Colours);
-        Assert.Equal(["#CFE8FE", "#8CC0F2", "#5196DF", "#296CBA", "#184687"], result.Legend.Colors);
+        Assert.Equal(["#AAE0DA", "#076268", Palettes.Missing], result.Colours);
+        Assert.Equal(["#C8EEE8", "#7BCBC6", "#31A5A5", "#017B80", "#095258"], result.Legend.Colors);
         Assert.Equal([0d, .25, .5, .75, 1], result.Legend.ColorPositions);
     }
 
@@ -54,10 +54,10 @@ public sealed class ColourScaleRangeTests
         values[^1] = 200;
         var result = ColourScale.Create(values, above: "#FF0000", rangeMode: ColourRangeMode.ClipOutliers);
         Assert.Equal((0d, 0d), (result.Min, result.Max));
-        Assert.All(result.Legend.Colors!, colour => Assert.Equal("#5196DF", colour));
+        Assert.All(result.Legend.Colors!, colour => Assert.Equal("#31A5A5", colour));
         Assert.Equal("#FF0000", result.Colours[^1]);
         Assert.Contains(result.Messages, message => message.Text.StartsWith("1 of 100"));
-        Assert.Equal("#184687", ColourScale.Create(values, rangeMode: ColourRangeMode.ClipOutliers).Colours[^1]);
+        Assert.Equal("#095258", ColourScale.Create(values, rangeMode: ColourRangeMode.ClipOutliers).Colours[^1]);
     }
 
     [Theory]

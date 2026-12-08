@@ -29,18 +29,19 @@ public sealed class ColourHelpersTests
     {
         var p = Palettes.Resolve(["#ff000080", "0, 255, 0 (128)", "64,0,0,255"], "Blue", []);
         Assert.Equal(new[] { "#FF0000", "#00FF00", "#0000FF" }, p.Colours.ToArray());
-        Assert.Equal("#808080", Palettes.Resolve(["#000000", "#FFFFFF"], "Blue", []).ColourAt(.5));
+        // OKLab midpoint (L = 0.5): the perceptual mid grey, darker than the sRGB byte average #808080.
+        Assert.Equal("#636363", Palettes.Resolve(["#000000", "#FFFFFF"], "Blue", []).ColourAt(.5));
     }
 
     [Fact]
     public void UnknownPaletteWarnsAndUsesTheComponentsDefault()
     {
         var scale = ColourScale.Create([1, 2], ["Blues"]);
-        Assert.Equal("Blue", scale.Palette.Name);
-        Assert.Equal("Unknown palette 'Blues'; using Blue. Right-click Palette for the list.", Assert.Single(scale.Messages).Text);
+        Assert.Equal("Teal", scale.Palette.Name);
+        Assert.Equal("Unknown palette 'Blues'; using Teal. Right-click Palette for the list.", Assert.Single(scale.Messages).Text);
         var cat = ColourCategories.Create(["A"], palette: ["Blues"]);
-        Assert.Equal(Palettes.All[0].Colours[0], cat.Colours[0]);
-        Assert.Contains(cat.Messages, m => m.Level == ColourMessageLevel.Warning && m.Text.Contains("using Categorical"));
+        Assert.Equal(Palettes.Styles[0].Colours[0], cat.Colours[0]);
+        Assert.Contains(cat.Messages, m => m.Level == ColourMessageLevel.Warning && m.Text.Contains("using Programme"));
     }
 
     [Fact]
@@ -51,21 +52,21 @@ public sealed class ColourHelpersTests
         {
             var name = p.Name + (reversed ? " reversed" : "");
             var result = ColourScale.Create([0, .5, 1], [name.ToUpperInvariant()], min: 0, max: 1);
-            Assert.Equal("Blue", result.Palette.Name);
+            Assert.Equal("Teal", result.Palette.Name);
             Assert.Equal(ColourScale.Create([0, .5, 1], min: 0, max: 1).Colours, result.Colours);
             var warning = Assert.Single(result.Messages);
             Assert.Equal(ColourMessageLevel.Warning, warning.Level);
-            Assert.Equal($"'{name}' is a category palette; using Blue. Choose a sequential, diverging or Status palette.", warning.Text);
+            Assert.Equal($"'{name}' is a category palette; using Teal. Choose a sequential, diverging or Status palette.", warning.Text);
         }
         var custom = ColourScale.Create([0, .5, 1], ["#000000", "#FFFFFF"], min: 0, max: 1);
         Assert.Equal("Custom", custom.Palette.Name);
-        Assert.Equal(["#000000", "#808080", "#FFFFFF"], custom.Colours);
+        Assert.Equal(["#000000", "#636363", "#FFFFFF"], custom.Colours);
         Assert.Empty(custom.Messages);
     }
 
     [Theory]
     [InlineData(1)]
-    [InlineData(33)]
+    [InlineData(257)]
     public void CustomPaletteSizeIsValidated(int count) => Assert.Throws<ArgumentException>(() =>
         Palettes.Resolve(Enumerable.Repeat("#000000", count).ToArray(), "Blue", []));
 
@@ -171,13 +172,16 @@ public sealed class ColourHelpersTests
     }
 
     [Fact]
-    public void NinthCategoryRepeatsAndWarnsButMissingDoesNotUseAPaletteSlot()
+    public void CategoriesPastTheCuratedColoursExtendWithoutRepeatingAndMissingDoesNotUseAPaletteSlot()
     {
-        var names = Enumerable.Range(1, 9).Select(i => "C" + i).ToArray();
+        var names = Enumerable.Range(1, 13).Select(i => "C" + i).ToArray();
         var r = ColourCategories.Create(names.Append(null).ToArray());
-        Assert.Equal(r.CategoryColours[0], r.CategoryColours[8]);
-        Assert.Contains(r.Messages, m => m.Level == ColourMessageLevel.Warning && m.Text.Contains("colours repeat from 'C9'"));
-        Assert.DoesNotContain(ColourCategories.Create(names.Take(8).Append(null).ToArray()).Messages, m => m.Level == ColourMessageLevel.Warning);
+        Assert.Equal(13, r.CategoryColours.Take(13).Distinct().Count());
+        Assert.Equal(Palettes.Styles[0].Take(13), r.CategoryColours.Take(13));
+        Assert.Equal(Palettes.Missing, r.CategoryColours[^1]);
+        Assert.Empty(r.Messages);
+        Assert.Empty(ColourCategories.Create(names.Take(8).Append(null).ToArray()).Messages);
+        Assert.Equal(Palettes.All[0].Take(9), ColourCategories.Create(names.Take(9).ToArray(), palette: ["Categorical"]).CategoryColours);
     }
 
     [Fact]

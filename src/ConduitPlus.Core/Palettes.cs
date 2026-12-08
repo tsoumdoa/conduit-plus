@@ -16,15 +16,24 @@ public sealed record ColourPalette(string Name, PaletteKind Kind, ImmutableArray
         if (count is < 0 or > MaximumCount) throw new ArgumentException("Count must be 0–256.");
     }
 
-    /// <summary>Accepts 0–256 colours. Zero returns empty; discrete tables wrap; ordered palettes sample evenly.</summary>
-    public string[] Take(int count, int shift = 0)
+    /// <summary>
+    /// Accepts 0–256 colours. Zero returns empty. Categorical palettes never repeat: past their curated colours
+    /// they grow by OKLCH farthest-point extension (<see cref="PaletteGenerator"/>). Within 0–256,
+    /// <c>Take(n, k) == Take(n + k).Skip(k)</c>; a negative Shift, or one running past 256, wraps around the
+    /// first max(curated, n) colours. Ordered palettes sample evenly and ignore Shift and mode.
+    /// </summary>
+    public string[] Take(int count, int shift = 0, PaletteOrderMode mode = PaletteOrderMode.Stable)
     {
         ValidateCount(count);
         if (count == 0) return [];
-        var start = ((long)shift % Colours.Length + Colours.Length) % Colours.Length;
-        return Enumerable.Range(0, count).Select(i => Kind == PaletteKind.Categorical
-            ? Colours[(int)((start + i) % Colours.Length)]
-            : ColourAt(count == 1 ? .5 : (double)i / (count - 1))).ToArray();
+        if (Kind != PaletteKind.Categorical)
+            return Enumerable.Range(0, count).Select(i => ColourAt(count == 1 ? .5 : (double)i / (count - 1))).ToArray();
+        if (shift >= 0 && (long)shift + count <= MaximumCount)
+            return PaletteGenerator.Sequence(this, shift + count, mode)[shift..];
+        var span = Math.Max(Colours.Length, count);
+        var sequence = PaletteGenerator.Sequence(this, span, mode);
+        var start = (int)(((long)shift % span + span) % span);
+        return Enumerable.Range(0, count).Select(i => sequence[(start + i) % span]).ToArray();
     }
 
     public string ColourAt(double position)
@@ -37,19 +46,22 @@ public sealed record ColourPalette(string Name, PaletteKind Kind, ImmutableArray
     }
 }
 
-/// <summary>Theme-independent, owner-approved palettes. Interpolation is linear in sRGB bytes.</summary>
+/// <summary>
+/// Theme-independent, owner-approved palettes. Diagram styles hold their curated lead colours; longer
+/// categorical runs are generated in OKLCH. Ordered palettes interpolate linearly in OKLab.
+/// </summary>
 public static class Palettes
 {
     public const string Missing = "#B4B7BD";
     private static ColourPalette Make(string name, PaletteKind kind, string hex) => new(name, kind, [.. hex.Split(' ')]);
     public static ImmutableArray<ColourPalette> Styles { get; } = [
-        Make("Programme", PaletteKind.Categorical, "#F5C63C #3D7FC4 #E2553F #6DB36A #8750A8 #F0903A #2E4A75 #8A929B #45B6C8 #E98AB2 #A9C43E #A9714A #811F11 #B9D3F9 #FFBFB3 #636363 #7B5F00 #6D304B #C7DD81 #F48875 #4E6486 #D1D1D1 #00515C #7EAFE5"),
-        Make("Primary", PaletteKind.Categorical, "#E4322B #1F56C8 #FFD500 #111111 #0F8F4A #FF8A1F #38B6E8 #9B9B9B #6B3FA0 #F29AB8 #950006 #0086B1 #4D4D4D #A5C5FF #73DF95 #49B870 #689BFF #7A7A7A #3972E7 #005571 #005D2D #E7C100 #FFAF77 #B085ED"),
-        Make("Pop", PaletteKind.Categorical, "#FF2E93 #00B4F0 #FFE600 #8F4BFF #FF6A13 #2FD67B #1437E0 #FFA8D8 #00D1B2 #FF3B30 #B6F000 #008CBB #618EFF #00957F #57F396 #97DCFF #00B260 #009952 #EB201B #00A3D9 #C976A5 #FF834A #FFBBD1 #E08CBB"),
-        Make("Pastel", PaletteKind.Categorical, "#FEB2C3 #ACD6FF #F7EA9B #AEF4D0 #BFAFF2 #BEDE97 #86D7E0 #FFD0AE #F2BDEE #CFCAC2 #E1AA82 #E5F2FF #A796E0 #EE95AC #E6C76E #D9A8D8"),
-        Make("Earth", PaletteKind.Categorical, "#B85C38 #D2A24C #8A9A6B #5E7480 #D8C3A5 #4E342A #8C3B2A #3F5E5A #86A3B8 #C99A8E #5F6B3A #A39E93 #CADAE4 #80725F #313F47 #F5D299"),
-        Make("Accent", PaletteKind.Categorical, "#E8372C #111111 #8C8C8C #D2D2D2 #4A4A4A #F3A59E #ECECEC #6B6B6B #9E1F17 #2B2B2B #C4574E #3A3A3A #5A5A5A #9E9E9E #FBD0CB #7B7B7B"),
-        Make("Cool", PaletteKind.Categorical, "#1F3A6E #2F6FDE #7CC0F2 #1F9E9A #FF7A59 #9ADBC5 #2E7D5B #9A95EE #CFE6F5 #00442C #475863 #1B4FA9 #7BBB9B #6580B1 #CCCBFF #504A8F #226347 #97ACB9 #2A3A44 #518F71 #8FABDF #FFC2B0 #C1D4E1 #003080")];
+        Make("Programme", PaletteKind.Categorical, "#F5C63C #3D7FC4 #E2553F #6DB36A #8750A8 #F0903A #2E4A75 #8A929B #45B6C8 #E98AB2 #A9C43E #A9714A"),
+        Make("Primary", PaletteKind.Categorical, "#E4322B #1F56C8 #FFD500 #111111 #0F8F4A #FF8A1F #38B6E8 #9B9B9B #6B3FA0 #F29AB8"),
+        Make("Pop", PaletteKind.Categorical, "#FF2E93 #00B4F0 #FFE600 #8F4BFF #FF6A13 #2FD67B #1437E0 #FFA8D8 #00D1B2 #FF3B30 #B6F000"),
+        Make("Pastel", PaletteKind.Categorical, "#FEB2C3 #ACD6FF #F7EA9B #AEF4D0 #BFAFF2 #BEDE97 #86D7E0 #FFD0AE #F2BDEE #CFCAC2"),
+        Make("Earth", PaletteKind.Categorical, "#B85C38 #D2A24C #8A9A6B #5E7480 #D8C3A5 #4E342A #8C3B2A #3F5E5A #86A3B8 #C99A8E #5F6B3A #A39E93"),
+        Make("Accent", PaletteKind.Categorical, "#E8372C #111111 #8C8C8C #D2D2D2 #4A4A4A #F3A59E #ECECEC #6B6B6B"),
+        Make("Cool", PaletteKind.Categorical, "#1F3A6E #2F6FDE #7CC0F2 #1F9E9A #FF7A59 #9ADBC5 #2E7D5B #9A95EE #CFE6F5")];
 
     public static ImmutableArray<ColourPalette> All { get; } = [
         Make("Categorical", PaletteKind.Categorical, "#2466C3 #9A9606 #B54303 #15A2B6 #8E7DEC #93518E #E36586 #2E7A50"),
@@ -101,8 +113,8 @@ public static class Palettes
             }
             return reversed ? palette with { Name = palette.Name + " reversed", Colours = [.. palette.Colours.Reverse()] } : palette;
         }
-        if (input.Count is < 2 or > 32 || input.Any(s => !TryColour(s, out _)))
-            throw new ArgumentException($"Palette needs a name or 2–32 colours; got {input.Count} {(input.Count == 1 ? "colour" : "items")}.");
+        if (input.Count < 2 || input.Count > ColourPalette.MaximumCount || input.Any(s => !TryColour(s, out _)))
+            throw new ArgumentException($"Palette needs a name or 2–256 colours; got {input.Count} {(input.Count == 1 ? "colour" : "items")}.");
         return new("Custom", PaletteKind.Categorical, [.. input.Select(s => { TryColour(s, out var hex); return hex; })]);
     }
 

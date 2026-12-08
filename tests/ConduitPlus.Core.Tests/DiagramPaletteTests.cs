@@ -6,8 +6,13 @@ namespace ConduitPlus.Core.Tests;
 
 public sealed class DiagramPaletteTests
 {
+    private static readonly Dictionary<string, int> LeadBase = new()
+    {
+        ["Programme"] = 12, ["Primary"] = 10, ["Pop"] = 11, ["Pastel"] = 10, ["Earth"] = 12, ["Accent"] = 8, ["Cool"] = 9,
+    };
+
     [Fact]
-    public void ExactApprovedTablesAreCategoricalAndRegisteredAfterStatus()
+    public void CuratedLeadBasesAreApprovedPrefixesCategoricalAndRegisteredAfterStatus()
     {
         var snapshot = JsonSerializer.Deserialize<Dictionary<string, string[]>>(
             File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "diagram-palettes", "palettes.json")))!;
@@ -15,25 +20,29 @@ public sealed class DiagramPaletteTests
         Assert.Equal(Palettes.Styles, Palettes.All.Skip(7).Take(Palettes.Styles.Length));
         Assert.Equal("Status", Palettes.All[6].Name);
         Assert.Equal(Palettes.All.Length, Palettes.All.Select(p => p.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.Equal(8, Palettes.All[0].Colours.Length);
         foreach (var p in Palettes.Styles)
         {
             Assert.Equal(PaletteKind.Categorical, p.Kind);
-            Assert.Equal(snapshot[p.Name], p.Colours);
+            // The approved lead order is kept; the old fixed extensions are now generated in OKLCH.
+            Assert.Equal(snapshot[p.Name].Take(LeadBase[p.Name]), p.Colours);
             Assert.Equal(p.Colours.Length, p.Colours.Distinct().Count());
             Assert.Equal(p.Colours, DiagramPalette.Create(p.Name.ToLowerInvariant(), p.Colours.Length).Colours);
+            Assert.Equal(p.Colours, p.Take(p.Colours.Length));
         }
     }
 
     [Fact]
-    public void EveryPrefixIsStableAndDeterministicIncludingAcrossRepetition()
+    public void EveryPrefixIsStableAndDeterministicPastTheCuratedBase()
     {
         foreach (var p in Palettes.Styles.Append(Palettes.All[0]))
-        for (var n = 1; n <= p.Colours.Length * 2; n++)
+        for (var n = 1; n <= p.Colours.Length * 3; n++)
         {
             Assert.Equal(p.Take(n), p.Take(n));
             Assert.Equal(p.Take(n), p.Take(n + 1).Take(n));
+            Assert.Equal(n, p.Take(n).Distinct().Count());
             Assert.Equal(DiagramPalette.Create(p.Name, n).Colours, DiagramPalette.Create(p.Name, n).Colours);
-            for (var k = 0; k + n <= p.Colours.Length; k++)
+            for (var k = 0; k + n <= p.Colours.Length * 3; k++)
                 Assert.Equal(p.Take(n, k), p.Take(n + k).Skip(k));
         }
     }
@@ -43,36 +52,73 @@ public sealed class DiagramPaletteTests
     [InlineData(25)]
     [InlineData(int.MinValue)]
     [InlineData(int.MaxValue)]
-    public void ShiftWrapsWithoutDuplicatesOrOverflow(int shift)
+    public void ShiftSlicesOrWrapsWithoutDuplicatesOrOverflow(int shift)
     {
         foreach (var p in Palettes.Styles)
         {
-            var colours = p.Take(p.Colours.Length, shift);
-            Assert.Equal(p.Colours.Length, colours.Distinct().Count());
-            for (var i = 0; i < colours.Length; i++)
-                Assert.Equal(p.Colours[(int)((((long)shift + i) % colours.Length + colours.Length) % colours.Length)], colours[i]);
-            Assert.Equal(p.Take(40, shift), p.Take(41, shift).Take(40));
+            foreach (var count in new[] { p.Colours.Length, 40 })
+            {
+                var colours = p.Take(count, shift);
+                Assert.Equal(count, colours.Distinct().Count());
+                if (shift >= 0 && (long)shift + count <= 256)
+                    Assert.Equal(p.Take(shift + count).Skip(shift), colours);
+                else
+                {
+                    // Outside 0–256 the first max(curated, Count) colours rotate.
+                    var span = p.Take(count);
+                    for (var i = 0; i < count; i++)
+                        Assert.Equal(span[(int)((((long)shift + i) % count + count) % count)], colours[i]);
+                }
+            }
         }
     }
 
     [Fact]
-    public void RepetitionWarnsOnceAndBoundaryDoesNotWarn()
+    public void LongRunsNeverRepeatAndOnlyRemarkPastTwentyFour()
     {
         foreach (var p in Palettes.Styles.Append(Palettes.All[0]))
         {
             Assert.Empty(DiagramPalette.Create(p.Name, p.Colours.Length, -7).Messages);
-            var result = DiagramPalette.Create(p.Name, p.Colours.Length * 2 + 1, 3);
-            Assert.Equal(result.Colours[0], result.Colours[p.Colours.Length]);
-            Assert.Equal(ColourMessageLevel.Warning, Assert.Single(result.Messages).Level);
+            var result = DiagramPalette.Create(p.Name, p.Colours.Length + 5, 3);
+            Assert.Equal(result.Colours.Length, result.Colours.Distinct().Count());
+            Assert.Empty(result.Messages);
+            Assert.Empty(DiagramPalette.Create(p.Name, 24).Messages);
+            var long_ = DiagramPalette.Create(p.Name, 25);
+            Assert.Equal(25, long_.Colours.Distinct().Count());
+            var remark = Assert.Single(long_.Messages);
+            Assert.Equal(ColourMessageLevel.Remark, remark.Level);
+            Assert.Equal("25 colours: colours beyond 24 are harder to distinguish at a glance.", remark.Text);
         }
-        Assert.Equal("Pastel has 16 colours; 20 were asked for, so they repeat from the 17th. Programme, Primary, Pop and Cool have 24.",
-            Assert.Single(DiagramPalette.Create("Pastel", 20).Messages).Text);
+        var spread = DiagramPalette.Create("Pastel", 20, orderMode: PaletteOrderMode.Spread);
+        Assert.Equal(Palettes.Styles[3].Take(20, mode: PaletteOrderMode.Spread), spread.Colours);
+        Assert.Empty(spread.Messages);
+    }
+
+    [Fact]
+    public void CustomSeedColoursAndNamedListsResolveLikeTheStyleInput()
+    {
+        Assert.Equal(DiagramPalette.Create("Pastel", 3).Colours, DiagramPalette.Create(["Pastel"], 3).Colours);
+        Assert.Equal(DiagramPalette.Create("Programme", 3).Colours, DiagramPalette.Create(Array.Empty<string>(), 3).Colours);
+        Assert.Equal(DiagramPalette.Create("Programme", 3).Colours, DiagramPalette.Create((IReadOnlyList<string>?)null, 3).Colours);
+        var reversed = DiagramPalette.Create(["Earth reversed"], 3).Colours;
+        Assert.Equal(Palettes.Styles[4].Colours.Reverse().Take(3), reversed);
+        var custom = DiagramPalette.Create(["#112233", "#445566"], 5);
+        Assert.Equal(["#112233", "#445566"], custom.Colours.Take(2));
+        Assert.Equal(5, custom.Colours.Distinct().Count());
+        Assert.Equal("Custom palette has 2 colours; 3 more generated to match.", Assert.Single(custom.Messages).Text);
+        Assert.Empty(DiagramPalette.Create(["#112233", "#445566", "#778899"], 3).Messages);
+        Assert.Equal(["#445566", "#112233"], DiagramPalette.Create(["#112233", "#445566"], 2, -1).Colours);
+        var unknown = DiagramPalette.Create(["Nope"], 3);
+        Assert.Equal(Palettes.Styles[0].Take(3), unknown.Colours);
+        Assert.Equal("Unknown style 'Nope'; using Programme. Right-click Style for the list.", Assert.Single(unknown.Messages).Text);
+        Assert.Throws<ArgumentException>(() => DiagramPalette.Create(["#112233"], 3));
+        Assert.Throws<ArgumentException>(() => DiagramPalette.Create(["#112233", "oops"], 3));
     }
 
     [Fact]
     public void DefaultsUnknownStyleInvalidCountAndOrderedSampling()
     {
-        Assert.Equal(Palettes.Styles[0].Take(8), DiagramPalette.Create(null, 8).Colours);
+        Assert.Equal(Palettes.Styles[0].Take(8), DiagramPalette.Create((string?)null, 8).Colours);
         var unknown = DiagramPalette.Create("Bold", 8);
         Assert.Equal(Palettes.Styles[0].Take(8), unknown.Colours);
         Assert.Equal("Unknown style 'Bold'; using Programme. Right-click Style for the list.", Assert.Single(unknown.Messages).Text);
@@ -98,7 +144,7 @@ public sealed class DiagramPaletteTests
     }
 
     [Fact]
-    public void ZeroIsEmptyWithoutMessagesAndMaximumCountRetainsSamplingAndRepetition()
+    public void ZeroIsEmptyWithoutMessagesAndMaximumCountSamplesOrStaysDistinct()
     {
         foreach (var p in Palettes.All)
         {
@@ -108,25 +154,28 @@ public sealed class DiagramPaletteTests
             var maximum = p.Take(256, int.MaxValue);
             Assert.Equal(256, maximum.Length);
             Assert.Equal(maximum, DiagramPalette.Create(p.Name, 256, int.MaxValue).Colours);
-            if (p.Kind == PaletteKind.Categorical) Assert.Equal(maximum[0], maximum[p.Colours.Length]);
+            if (p.Kind == PaletteKind.Categorical)
+            {
+                Assert.Equal(256, maximum.Distinct().Count());
+                Assert.Equal(p.Take(256)[255], maximum[0]);
+                Assert.Equal(p.Take(255), maximum[1..]);
+            }
             else { Assert.Equal(p.Colours[0], maximum[0]); Assert.Equal(p.Colours[^1], maximum[^1]); }
         }
         Assert.Empty(DiagramPalette.Create("unknown", 0).Messages);
     }
 
     [Fact]
-    public void FullSizeStylesWarnAboutRepetitionWithoutSuggestingLargerStyles()
+    public void CategoriesPastTwentyFourRemarkInsteadOfRepeating()
     {
-        foreach (var p in Palettes.Styles.Where(p => p.Colours.Length == 24))
+        foreach (var p in Palettes.Styles)
         {
-            var message = Assert.Single(DiagramPalette.Create(p.Name, 25).Messages);
-            Assert.Equal(ColourMessageLevel.Warning, message.Level);
-            Assert.Equal($"{p.Name} has 24 colours; 25 were asked for, so they repeat from the 25th.", message.Text);
             var names = Enumerable.Range(1, 25).Select(i => $"C{i}").ToArray();
-            var categoriesMessage = Assert.Single(ColourCategories.Create(names, palette: [p.Name]).Messages);
-            Assert.Equal(ColourMessageLevel.Warning, categoriesMessage.Level);
-            Assert.Contains("colours repeat from 'C25'", categoriesMessage.Text);
-            Assert.DoesNotContain("larger style", categoriesMessage.Text);
+            var result = ColourCategories.Create(names, palette: [p.Name]);
+            Assert.Equal(25, result.CategoryColours.Distinct().Count());
+            var message = Assert.Single(result.Messages);
+            Assert.Equal(ColourMessageLevel.Remark, message.Level);
+            Assert.Equal("25 categories: colours beyond 24 are harder to distinguish at a glance.", message.Text);
         }
     }
 
@@ -139,7 +188,7 @@ public sealed class DiagramPaletteTests
     }
 
     [Fact]
-    public void ProgrammeSupportsTwentyOneItemLegendRowsAndCategoricalRetainsItsDefault()
+    public void ProgrammeIsTheCategoriesDefaultAndSupportsTwentyItemLegendRows()
     {
         var names = Enumerable.Range(1, 20).Select(i => $"Use {i}").ToArray();
         var result = ColourCategories.Create(names, palette: ["Programme"]);
@@ -147,9 +196,9 @@ public sealed class DiagramPaletteTests
         Assert.Empty(result.Messages); Assert.Empty(result.Legend.ValueLabels);
         Assert.Equal(result.Colours, result.Legend.Colors);
         Assert.Empty(ColourCategories.Create(names, names, ["Programme"]).Legend.ValueLabels);
-        var repeated = ColourCategories.Create(names.Take(9).ToArray());
-        Assert.Equal(8, repeated.Colours.Distinct().Count());
-        Assert.Contains("Programme (24 colours)", Assert.Single(repeated.Messages).Text);
+        var nine = ColourCategories.Create(names.Take(9).ToArray());
+        Assert.Equal(Palettes.Styles[0].Take(9), nine.Colours);
+        Assert.Empty(nine.Messages);
         Assert.Equal(["2", "1"], ColourCategories.Create(["A", "A", "B"]).Legend.ValueLabels);
         Assert.Empty(ColourCategories.Create(["A", "A", "B"], ["a", "a", "b"]).Legend.ValueLabels);
         Assert.Equal(["1", "0"], ColourCategories.Create(["A", "A"], ["a", "a"], order: ["A", "B"]).Legend.ValueLabels);
@@ -170,13 +219,14 @@ public sealed class DiagramPaletteTests
         var p = Palettes.Styles.Single(p => p.Name == name);
         Assert.InRange(MinimumDistance(p.Take(6)), six - .051, six + .051);
         Assert.InRange(MinimumDistance(p.Take(baseCount)), basis - .051, basis + .051);
-        Assert.InRange(MinimumDistance(p.Take(p.Colours.Length)), all - .051, all + .051);
+        Assert.Equal(baseCount, p.Colours.Length);
         Assert.True(MinimumDistance(p.Take(6)) >= (name == "Pastel" ? 7 : 11));
         Assert.True(MinimumDistance(p.Take(baseCount)) >= 5.5);
-        Assert.True(MinimumDistance(p.Take(p.Colours.Length)) >= 4.9);
+        // The generated extension to 24 is at least as tell-apart as the old fixed 16/24-colour tables.
+        Assert.True(MinimumDistance(p.Take(24)) >= all - .051, $"{name}: {MinimumDistance(p.Take(24)):F2}");
     }
 
-    // OKLab lives only in tests; runtime colours are the approved, fixed RGB tables.
+    // Independent OKLab reference (not OkColor) so the runtime maths is checked against the report.
     private static double MinimumDistance(string[] colours)
     {
         static (double L, double A, double B) Lab(string hex)

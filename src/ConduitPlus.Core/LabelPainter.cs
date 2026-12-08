@@ -65,7 +65,12 @@ public static class LabelPainter
             return;
         }
         canvas.RoundedRect(new(0, 0, key.Width, 18), 6, key.Palette.Surface);
-        if (key.Swatch.HasValue) canvas.RoundedRect(new(4, 7, 4, 4), 1, swatch);
+        if (key.Swatch.HasValue)
+        {
+            canvas.RoundedRect(new(4, 7, 4, 4), 1, swatch);
+            // Same inset edge as categorical legend swatches: pale fills stay visible on the label surface.
+            canvas.Polyline(ThemePainter.Outline(new(4.5, 7.5, 3, 3), .5), ColorRgba.Parse(key.Palette.Ink).WithAlpha(0x29).ToHex());
+        }
         canvas.Text(key.Text, new(key.Swatch.HasValue ? 12 : 4, 1), FontSize, key.Palette.Ink, key.Palette.Font);
     }
 }
