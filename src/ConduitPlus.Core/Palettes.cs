@@ -118,6 +118,18 @@ public static class Palettes
         return new("Custom", PaletteKind.Categorical, [.. input.Select(s => { TryColour(s, out var hex); return hex; })]);
     }
 
+    /// <summary>A named palette (case-insensitive, ASCII hyphen allowed, optional " reversed").</summary>
+    internal static bool IsName(string? value)
+    {
+        var name = value?.Trim() ?? "";
+        if (name.EndsWith(" reversed", StringComparison.OrdinalIgnoreCase)) name = name[..^9].TrimEnd();
+        static string Normal(string s) => s.Replace('–', '-').ToUpperInvariant();
+        return name.Length > 0 && All.Any(p => Normal(p.Name) == Normal(name));
+    }
+
+    /// <summary>A single colour: hex, R,G,B text or a CSS/known colour name.</summary>
+    internal static bool IsColour(string? value) => value is not null && (TryColour(value, out _) || Color.FromName(value.Trim()).IsKnownColor);
+
     // GH colour-to-text casts use comma-separated RGB (or ARGB); hex is also useful from panels.
     internal static bool TryColour(string value, out string hex)
     {

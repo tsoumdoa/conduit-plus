@@ -37,10 +37,16 @@ public sealed record ColourMapping(ColourPalette Palette, double Min, double Max
 
 public enum ColourRangeMode { Auto, ExactData, ClipOutliers }
 
+/// <summary>Auto shares one scale unless a control has one value per branch; Per branch and Shared force either.</summary>
+public enum ColourScaleScope { Auto, PerBranch, Shared }
+
 /// <summary>Saved Range menu state. Archives without the keys (files saved before range modes) load as Auto at 2%.</summary>
 public static class ColourRangeSettings
 {
-    public const string ModeKey = "RangeMode", ClipKey = "ClipPercent";
+    public const string ModeKey = "RangeMode", ClipKey = "ClipPercent", ScopeKey = "ScaleScope";
+    /// <summary>Archives without Scale scope (or with an unknown value) load as Auto.</summary>
+    public static ColourScaleScope ScopeFromArchive(int? scope) =>
+        scope is { } s && Enum.IsDefined((ColourScaleScope)s) ? (ColourScaleScope)s : ColourScaleScope.Auto;
     public static (ColourRangeMode Mode, int ClipPercent) FromArchive(int? mode, int? clipPercent) => (
         mode is { } m && Enum.IsDefined((ColourRangeMode)m) ? (ColourRangeMode)m : ColourRangeMode.Auto,
         clipPercent is 1 or 2 or 5 ? clipPercent.Value : 2);

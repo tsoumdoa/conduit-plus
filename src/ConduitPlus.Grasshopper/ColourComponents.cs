@@ -82,13 +82,20 @@ public abstract class ColourComponent(string name, string nickname, string descr
 public sealed class ColourScaleComponent : ColourComponent
 {
     private const string ColoursOutputDescription = "One colour per value, preserving paths and empty branches; to Custom Preview or Bar Colours";
+    private const string ValuesDescription = "Numbers to colour. One scale spans all branches unless a control has one value per branch (see Scale scope). Null/NaN/infinity are missing";
+    private const string MinDescription = "Value at the first colour; one value, or one per Values branch. Unset follows the Range menu";
+    private const string MaxDescription = "Value at the last colour; one value, or one per Values branch. Unset follows the Range menu";
+    private const string MidDescription = "Value at the middle colour; defaults to centre, or zero for diverging/Status ranges spanning zero. One value, or one per branch";
+    private const string LegendDescription = "Gradient Legend for Overlay or Canvas Card; one per branch when scales are per branch";
     private ColourRangeMode _rangeMode;
     private int _clipPercent = 2;
+    private ColourScaleScope _scope;
 
     public override bool Write(GH_IWriter writer)
     {
         writer.SetInt32(ColourRangeSettings.ModeKey, (int)_rangeMode);
         writer.SetInt32(ColourRangeSettings.ClipKey, _clipPercent);
+        writer.SetInt32(ColourRangeSettings.ScopeKey, (int)_scope);
         return base.Write(writer);
     }
 
@@ -97,9 +104,21 @@ public sealed class ColourScaleComponent : ColourComponent
         (_rangeMode, _clipPercent) = ColourRangeSettings.FromArchive(
             reader.ItemExists(ColourRangeSettings.ModeKey) ? reader.GetInt32(ColourRangeSettings.ModeKey) : null,
             reader.ItemExists(ColourRangeSettings.ClipKey) ? reader.GetInt32(ColourRangeSettings.ClipKey) : null);
+        _scope = ColourRangeSettings.ScopeFromArchive(
+            reader.ItemExists(ColourRangeSettings.ScopeKey) ? reader.GetInt32(ColourRangeSettings.ScopeKey) : null);
         var result = AppendedInputs.Read(this, reader, () => base.Read(reader));
+        // Files from before per-branch scales archived item/list access; keep their DataMapping.
+        for (var i = 2; i <= 12; i++) Params.Input[i].Access = GH_ParamAccess.tree;
+        Params.Input[5].Optional = true;
+        Params.Input[6].Optional = true;
+        Params.Output[1].Access = GH_ParamAccess.tree;
+        Params.Input[0].Description = ValuesDescription;
         Params.Input[1].Description = ScalePaletteDescription;
+        Params.Input[2].Description = MinDescription;
+        Params.Input[3].Description = MaxDescription;
+        Params.Input[4].Description = MidDescription;
         Params.Output[0].Description = ColoursOutputDescription;
+        Params.Output[1].Description = LegendDescription;
         return result;
     }
 
@@ -133,6 +152,17 @@ public sealed class ColourScaleComponent : ColourComponent
                 ExpireSolution(true);
             }, true, _clipPercent == percent);
         }
+        var scope = Menu_AppendItem(menu, "Scale scope").DropDown;
+        void AddScope(string label, ColourScaleScope value) => Menu_AppendItem(scope, label, (_, _) =>
+        {
+            if (_scope == value) return;
+            RecordUndoEvent("Scale scope");
+            _scope = value;
+            ExpireSolution(true);
+        }, true, _scope == value);
+        AddScope("Auto", ColourScaleScope.Auto);
+        AddScope("Per branch", ColourScaleScope.PerBranch);
+        AddScope("Shared across tree", ColourScaleScope.Shared);
     }
 
     public ColourScaleComponent() : base("Colour Scale", "ColScale", "Numbers to model colours and a matching gradient Legend") { }
@@ -140,63 +170,91 @@ public sealed class ColourScaleComponent : ColourComponent
     protected override ComponentIcon IconKind => ComponentIcon.ColourScale;
     protected override void RegisterInputParams(GH_InputParamManager p)
     {
-        p.AddNumberParameter("Values", "V", "Numbers to colour; one scale across all branches. Null/NaN/infinity are missing", GH_ParamAccess.tree); p[0].Optional = true;
+        p.AddNumberParameter("Values", "V", ValuesDescription, GH_ParamAccess.tree); p[0].Optional = true;
         PaletteInput(p, false);
-        p.AddNumberParameter("Min", "Mn", "Value at the first colour; unset follows the Range menu", GH_ParamAccess.item); p[2].Optional = true;
-        p.AddNumberParameter("Max", "Mx", "Value at the last colour; unset follows the Range menu", GH_ParamAccess.item); p[3].Optional = true;
-        p.AddNumberParameter("Mid", "Md", "Value at the middle colour; defaults to centre, or zero for diverging/Status ranges spanning zero", GH_ParamAccess.item); p[4].Optional = true;
-        p.AddTextParameter("Unit", "U", "Legend unit", GH_ParamAccess.item, "");
-        p.AddTextParameter("Title", "T", "Legend title", GH_ParamAccess.item, "Legend");
-        p.AddParameter(new Param_TextOption(), "Slot", "S", "Right-click to choose a position", GH_ParamAccess.item); p[7].Optional = true;
-        p.AddColourParameter("Below", "Bl", "Colour for values below Min; unset uses the first colour", GH_ParamAccess.item); p[8].Optional = true;
-        p.AddColourParameter("Above", "Ab", "Colour for values above Max; unset uses the last colour", GH_ParamAccess.item); p[9].Optional = true;
-        p.AddNumberParameter("Thresholds", "Th", "Threshold values", GH_ParamAccess.list);
-        p.AddColourParameter("Threshold colours", "TC", "One colour or one per threshold", GH_ParamAccess.list);
+        p.AddNumberParameter("Min", "Mn", MinDescription, GH_ParamAccess.tree); p[2].Optional = true;
+        p.AddNumberParameter("Max", "Mx", MaxDescription, GH_ParamAccess.tree); p[3].Optional = true;
+        p.AddNumberParameter("Mid", "Md", MidDescription, GH_ParamAccess.tree); p[4].Optional = true;
+        p.AddTextParameter("Unit", "U", "Legend unit; one, or one per branch", GH_ParamAccess.tree, ""); p[5].Optional = true;
+        p.AddTextParameter("Title", "T", "Legend title; one (suffixed with each branch path when per branch), or one per branch", GH_ParamAccess.tree, "Legend"); p[6].Optional = true;
+        p.AddParameter(new Param_TextOption(), "Slot", "S", "Right-click to choose a position; one, or one per branch", GH_ParamAccess.tree); p[7].Optional = true;
+        p.AddColourParameter("Below", "Bl", "Colour for values below Min; unset uses the first colour. One, or one per branch", GH_ParamAccess.tree); p[8].Optional = true;
+        p.AddColourParameter("Above", "Ab", "Colour for values above Max; unset uses the last colour. One, or one per branch", GH_ParamAccess.tree); p[9].Optional = true;
+        p.AddNumberParameter("Thresholds", "Th", "Threshold values; one list for all branches, or one branch per Values branch", GH_ParamAccess.tree);
+        p.AddColourParameter("Threshold colours", "TC", "One colour or one per threshold", GH_ParamAccess.tree);
         p.AddParameter(new Param_TextOption { Options = [new("Above", "Above"), new("Below", "Below")] },
-            "Threshold sides", "TS", "Above (≥) or Below (≤); defaults to Above", GH_ParamAccess.list);
-        for (var i = 10; i <= 12; i++)
-        {
-            p[i].Optional = true;
-            p[i].DataMapping = GH_DataMapping.Flatten;
-        }
+            "Threshold sides", "TS", "Above (≥) or Below (≤); defaults to Above", GH_ParamAccess.tree);
+        for (var i = 10; i <= 12; i++) p[i].Optional = true;
     }
     protected override void RegisterOutputParams(GH_OutputParamManager p)
     {
         p.AddColourParameter("Colours", "C", ColoursOutputDescription, GH_ParamAccess.tree);
-        p.AddGenericParameter("Legend", "L", "Gradient Legend for Overlay or Canvas Card", GH_ParamAccess.item);
+        p.AddGenericParameter("Legend", "L", LegendDescription, GH_ParamAccess.tree);
     }
+    private static ScaleBranch<TOut>[] Tree<TGoo, TOut>(IGH_DataAccess da, int index, Func<TGoo?, TOut> convert) where TGoo : class, IGH_Goo
+    {
+        da.GetDataTree(index, out GH_Structure<TGoo> tree);
+        if (tree is null) return [];
+        return tree.Paths.Select((path, i) => new ScaleBranch<TOut>(path.ToString(), tree.Branches[i].Select(v => convert(v)).ToArray())).ToArray();
+    }
+    private static string Hex(Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
     protected override void SolveInstance(IGH_DataAccess da)
     {
-        if (!SingleIteration(da, "Colour Scale", "Title, Unit, Slot, Min, Max, Mid, Below and Above")) return;
-        da.GetDataTree(0, out GH_Structure<GH_Number> tree); tree ??= new();
-        double min = 0, max = 0, mid = 0;
-        var hasMin = da.GetData(2, ref min); var hasMax = da.GetData(3, ref max); var hasMid = da.GetData(4, ref mid);
-        if (tree.DataCount == 0 && !hasMin && !hasMax)
-        { AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "Connect Values (or set Min and Max)."); return; }
-        string unit = "", title = "Legend"; da.GetData(5, ref unit); da.GetData(6, ref title);
+        da.DisableGapLogic();
+        var unknownSlots = new List<string>();
+        Slot? ParseSlot(GH_String? text)
+        {
+            if (string.IsNullOrWhiteSpace(text?.Value)) return null;
+            if (InputOptions.Slots.Any(o => o.Matches(text.Value)) && Enum.TryParse<Slot>(text.Value, true, out var slot)) return slot;
+            unknownSlots.Add(text.Value);
+            return null;
+        }
+        bool Supplied(int index) => Params.Input[index].SourceCount > 0 || Params.Input[index].VolatileData.PathCount > 0;
+        static double? Number(GH_Number? v) => v is null ? null : v.Value;
+        static string? OptionalColour(GH_Colour? c) => c is null || !c.IsValid ? null : Hex(c.Value);
+        var values = Tree<GH_Number, double?>(da, 0, Number);
         try
         {
-            string? ReadColour(int index)
+            var result = ColourScaleTree.Create(new ColourScaleTreeRequest
             {
-                var colour = Color.Empty;
-                return da.GetData(index, ref colour) ? $"#{colour.R:X2}{colour.G:X2}{colour.B:X2}" : null;
+                Values = values,
+                Palette = Tree<GH_String, string>(da, 1, v => v?.Value ?? ""),
+                Min = Tree<GH_Number, double?>(da, 2, Number),
+                Max = Tree<GH_Number, double?>(da, 3, Number),
+                Mid = Tree<GH_Number, double?>(da, 4, Number),
+                Unit = Tree<GH_String, string?>(da, 5, v => v?.Value),
+                Title = Tree<GH_String, string?>(da, 6, v => v?.Value),
+                Slot = Tree<GH_String, Slot?>(da, 7, ParseSlot),
+                Below = Tree<GH_Colour, string?>(da, 8, OptionalColour),
+                Above = Tree<GH_Colour, string?>(da, 9, OptionalColour),
+                Thresholds = Tree<GH_Number, double>(da, 10, v => v?.Value ?? double.NaN),
+                ThresholdColours = Tree<GH_Colour, string>(da, 11, c => OptionalColour(c) ?? ""),
+                ThresholdSides = Tree<GH_String, string>(da, 12, v => v?.Value ?? ""),
+                ThresholdColoursSupplied = Supplied(11),
+                ThresholdSidesSupplied = Supplied(12),
+                CardId = CardId,
+                RangeMode = _rangeMode,
+                ClipPercent = _clipPercent,
+                Scope = _scope,
+            });
+            var colours = new GH_Structure<GH_Colour>();
+            foreach (var branch in result.ColourBranches)
+            {
+                var path = Path(branch.Path); colours.EnsurePath(path);
+                colours.AppendRange(branch.Colours.Select(c => new GH_Colour(Colour(c))), path);
             }
-            bool Supplied(int index) => Params.Input[index].SourceCount > 0 || Params.Input[index].VolatileData.PathCount > 0;
-            var thresholds = new List<GH_Number>();
-            var colours = new List<GH_Colour>();
-            var sides = new List<string>();
-            da.GetDataList(10, thresholds);
-            da.GetDataList(11, colours);
-            da.GetDataList(12, sides);
-            var thresholdValues = thresholds.Select(v => v?.Value ?? double.NaN).ToArray();
-            var thresholdColours = colours.Select(v => v is null ? "" : $"#{v.Value.R:X2}{v.Value.G:X2}{v.Value.B:X2}").ToArray();
-            var result = ColourScale.Create(tree.Branches.SelectMany(b => b.Select(v => (double?)v?.Value)).ToArray(),
-                ReadPalette(da, 1), hasMin ? min : null, hasMax ? max : null, hasMid ? mid : null, title, unit, CardId, ReadSlot(da, 7),
-                ReadColour(8), ReadColour(9), _rangeMode, _clipPercent, thresholdValues,
-                Supplied(11) ? thresholdColours : null, Supplied(12) ? sides : null);
-            da.SetDataTree(0, ColourTree(tree, result.Colours)); da.SetData(1, new GH_ObjectWrapper(result.Legend)); Messages(result.Messages);
+            var legends = new GH_Structure<GH_ObjectWrapper>();
+            foreach (var legend in result.Legends) legends.Append(new GH_ObjectWrapper(legend.Legend), Path(legend.Path));
+            da.SetDataTree(0, colours); da.SetDataTree(1, legends); Messages(result.Messages);
         }
         catch (ArgumentException e) { AddRuntimeMessage(GH_RuntimeMessageLevel.Error, e.Message); }
+        foreach (var text in unknownSlots.Distinct())
+            AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, $"Unknown slot '{text}'; use tl, tr, bl, br, lc or rc.");
+    }
+    private static GH_Path Path(string text)
+    {
+        var path = new GH_Path();
+        return path.FromString(text) ? path : new GH_Path(0);
     }
 }
 
