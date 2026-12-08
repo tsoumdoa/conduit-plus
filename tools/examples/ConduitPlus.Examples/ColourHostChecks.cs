@@ -83,10 +83,40 @@ internal static class ColourHostChecks
         var numbers = (Param_Number)scale.Params.Input[0];
         numbers.PersistentData.AppendRange(new[] { new GH_Number(1), new GH_Number(2) }, new GH_Path(2, 3));
         numbers.PersistentData.EnsurePath(new GH_Path(7)); numbers.ExpireSolution(false);
+        Require(Enumerable.Range(2, 11).All(i => scale.Params.Input[i].Access == GH_ParamAccess.tree) &&
+            scale.Params.Output[1].Access == GH_ParamAccess.tree && scale.Params.Input[5].Optional && scale.Params.Input[6].Optional,
+            "Colour Scale controls and Legend must use tree access.");
+        // One Title per Values branch makes per-branch scales; the empty {7} branch has no legend.
         Text(scale, 6, "first", "second"); doc.NewSolution(false);
-        Require(scale.Params.Output[0].VolatileData.DataCount == 2 && scale.Params.Output[1].VolatileData.DataCount == 1,
-            $"Multiple scalar values must not duplicate colours or legends: {scale.Params.Output[0].VolatileData.DataCount} colours, {scale.Params.Output[1].VolatileData.DataCount} legends; {string.Join("; ", scale.RuntimeMessages(GH_RuntimeMessageLevel.Error))}");
-        Require(scale.RuntimeMessages(GH_RuntimeMessageLevel.Error).Any(s => s.Contains("makes one legend per component")), "Scale must diagnose extra iterations.");
+        Require(scale.Params.Output[0].VolatileData.DataCount == 2 && scale.Params.Output[1].VolatileData.DataCount == 1 &&
+            Card(scale, 1).Title == "first" && Card(scale, 1).Id == CardIdentity.ForBranch(scale.InstanceGuid.ToString("N"), "{2;3}") &&
+            !scale.RuntimeMessages(GH_RuntimeMessageLevel.Error).Any() &&
+            scale.RuntimeMessages(GH_RuntimeMessageLevel.Remark).Contains("Branch {7} is empty and has no Min/Max; omitted from Legend."),
+            $"Per-branch Titles must make one legend per non-empty branch: {scale.Params.Output[1].VolatileData.DataCount} legends; {string.Join("; ", scale.RuntimeMessages(GH_RuntimeMessageLevel.Error))}");
+        var scopeArchive = new GH_IO.Serialization.GH_LooseChunk("Scope");
+        Require(scale.Write(scopeArchive), "Colour Scale must archive.");
+        scopeArchive.SetInt32(ColourRangeSettings.ScopeKey, (int)ColourScaleScope.Shared);
+        var sharedScale = Add(new ColourScaleComponent());
+        Require(sharedScale.Read(scopeArchive), "Colour Scale must reopen with Scale scope.");
+        sharedScale.NewInstanceGuid(); sharedScale.ExpireSolution(false); doc.NewSolution(false);
+        Require(sharedScale.RuntimeMessages(GH_RuntimeMessageLevel.Error).Any(s => s.Contains("Shared across tree")) &&
+            sharedScale.Params.Output[1].VolatileData.DataCount == 0, "Scale scope Shared must reopen and reject per-branch Titles.");
+        doc.RemoveObject(sharedScale, false);
+        // Files saved before per-branch scales archived item/list access, Flatten on thresholds, and a single Legend.
+        var legacySource = Add(new ColourScaleComponent());
+        for (var i = 10; i <= 12; i++) legacySource.Params.Input[i].DataMapping = GH_DataMapping.Flatten;
+        var oldArchive = new GH_IO.Serialization.GH_LooseChunk("Old");
+        Require(legacySource.Write(oldArchive), "Colour Scale must archive.");
+        oldArchive.RemoveItem(ColourRangeSettings.ScopeKey);
+        for (var i = 2; i <= 12; i++)
+            (oldArchive.FindChunk("param_input", i) as GH_IO.Serialization.GH_IWriter)?.SetInt32("Access", (int)(i >= 10 ? GH_ParamAccess.list : GH_ParamAccess.item));
+        (oldArchive.FindChunk("param_output", 1) as GH_IO.Serialization.GH_IWriter)?.SetInt32("Access", (int)GH_ParamAccess.item);
+        var oldScale = Add(new ColourScaleComponent());
+        Require(oldScale.Read(oldArchive) && Enumerable.Range(2, 11).All(i => oldScale.Params.Input[i].Access == GH_ParamAccess.tree) &&
+            Enumerable.Range(10, 3).All(i => oldScale.Params.Input[i].DataMapping == GH_DataMapping.Flatten) &&
+            oldScale.Params.Output[1].Access == GH_ParamAccess.tree, "Old Colour Scale files must reopen with tree access and keep legacy Flatten.");
+        doc.RemoveObject(oldScale, false);
+        doc.RemoveObject(legacySource, false);
         Text(scale, 6, "single");
         var palette = (Param_String)scale.Params.Input[1]; palette.PersistentData.Clear();
         palette.PersistentData.Append(new GH_String("#000000"), new GH_Path(0));
@@ -136,7 +166,7 @@ internal static class ColourHostChecks
         Require(cat.RuntimeMessages(GH_RuntimeMessageLevel.Error).Any(s => s.Contains("makes one legend per component")) &&
             cat.Params.Output[0].VolatileData.DataCount == 2 && cat.Params.Output[1].VolatileData.DataCount == 1 && cat.Params.Output[5].VolatileData.DataCount == 2,
             "Categories must diagnose extra scalar iterations without merging Members.");
-        Console.WriteLine("Colour GH checks passed: default/cleared Style, Count boundaries, custom Style seeds, Order/Assign archive, wired categorical scale fallback, unwired warnings, menu, multi-item scalar guards, flattened Palette/Order, grouped Bar membership, archive/reopen and copy identity.");
+        Console.WriteLine("Colour GH checks passed: default/cleared Style, Count boundaries, custom Style seeds, Order/Assign archive, wired categorical scale fallback, unwired warnings, menu, per-branch Titles, Scale scope archive, old-file tree access, flattened Palette/Order, grouped Bar membership, archive/reopen and copy identity.");
     }
     private static CardSpec Card(GH_Component component, int output) => component.Params.Output[output].VolatileData.AllData(true).Single().ScriptVariable() as CardSpec
         ?? throw new InvalidOperationException("Missing Card from " + component.Name);

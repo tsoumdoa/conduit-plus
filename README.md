@@ -282,7 +282,7 @@ to **Overlay**, **Canvas Card**, or **Canvas Overlay**.
 | Text | Optional title, text with explicit newlines and word wrapping, width (default 280) and slot; capped at 30 lines with an ellipsis. |
 | Legend | **Colours** and labels for categorical swatches; set both Min and Max (typed or wired) for a gradient with nice ticks and optional unit. Optional categorical keys enable brushing and selection; appended Members defines one group per entry (requires explicit Keys); appended **Visible rows** (N, index 9, default 16, 0 = all, 1–200) scrolls larger categorical legends. Gradient mode rejects Members and does not scroll. One bound warns and keeps swatches when labels match; otherwise supply matching labels or both bounds. |
 | Key Legend | Required Keys (display labels) and **Colours**, optional text Values, title, slot, and appended **Visible rows** (N, index 5, default 16, 0 = all, 1–200) for scrolling legends. A simple display-only colour key with no selection or linked geometry. |
-| Colour Scale | Colour: Values tree, Palette (Teal; right-click shows swatch previews), optional Min/Max/Mid, Unit, Title, Slot and optional Below/Above colours and thresholds → Colours tree and a finished OKLab gradient Legend. One scale spans every branch; outputs keep the input paths. |
+| Colour Scale | Colour: Values tree, Palette (Teal; right-click shows swatch previews), optional Min/Max/Mid, Unit, Title, Slot and optional Below/Above colours and thresholds → Colours tree and a finished OKLab gradient Legend tree. One scale spans every branch unless a control has one value per branch (or **Scale scope** is Per branch), which gives each branch its own scale and legend; outputs keep the input paths. |
 | Colour Palette | Colour: Style (Programme, or 2–256 custom seed colours; right-click shows swatch previews), Count (8), Shift (0) → Colours and #RRGGBB Hex lists. Right-click **Order** chooses **Stable prefix** (default; growing Count keeps the first colours) or **Even spread**; never repeats via dynamic OKLCH extension up to 256. |
 | Colour Categories | Colour: Categories tree, optional member Keys, Palette (Programme, or 2–256 custom seed colours), Order, Title and Slot → Colours tree, Legend, distinct Categories, Category colours, Group keys and Members for a grouped Bar. Order pins colours across filtering; right-click **Show counts** defaults on and **Assign by** chooses First appearance, Alphabetical (natural numeric), or Stable name (fixed 256-colour pool). |
 | Table | Headers (H); optional Rows (R), one text-tree branch per row; Keys (K), default first-column values when unique and valid, otherwise 1…n with a remark; Title (T, default “Table”); Slot (S); Visible rows (N, default 8); Width (W, default 380 CSS px); appended Columns (Co, index 7), one text-tree branch per column; appended Decimals (D, index 8), optional 0–12 numeric display precision; appended **Colours** (C, index 9, flattened) for per-row left swatches (null or transparent omits a swatch). Set exactly one of Rows or Columns. |
@@ -368,7 +368,8 @@ Hover a dot for its value or a bar for its range and count. Click a bar to selec
 3. Connect **Colours** to Custom Preview and **Legend** to Overlay (or Canvas Card).
 
 Maps numbers to colours and a finished ordinary Legend. Colours can also feed
-Bar → Colours. Values retain their tree paths, item counts and empty branches; one range spans the whole tree. Set either bound by typing or wiring;
+Bar → Colours. Values retain their tree paths, item counts and empty branches; one range spans the whole tree
+unless you ask for a scale per branch (below). Set either bound by typing or wiring;
 set both for a legend with no Values. Out-of-range values use the end colours unless
 you set **Below** and/or **Above**. Each supplied colour adds an outward triangular
 cap to that end of the legend. Values equal to Min/Max still use the gradient endpoints.
@@ -381,26 +382,56 @@ finite data extrema. **Clip outliers** uses the selected **Clip at** percentile
 at each end (1%, 2% by default, or 5%). Explicit bounds still set their own ends.
 The range settings are saved with the component and support Undo.
 
+**Per-branch scales.** Right-click **Colour Scale → Scale scope** (saved, with Undo):
+
+- **Auto** (default) shares one scale until any control other than Values has one value
+  per Values branch, e.g. a Min/Max list from **Bounds → Deconstruct Domain**, a list of
+  Titles, or a grafted Palette/Thresholds tree. Each branch then gets its own bounds,
+  colours and legend, and a quiet remark says so.
+- **Per branch** always gives each Values branch its own scale, so the Range menu finds
+  separate bounds per branch even with nothing else wired.
+- **Shared across tree** always makes one scale; **Thresholds** trees and colour-only **Palette** trees flatten into it, while multi-value scalar controls or multiple named palettes error.
+
+A control with one value applies to every branch. A flat list matches branches in order and
+must have one entry per branch (a null entry uses the default). A tree matches by path where
+paths agree (missing branches use the default; an unmatched non-empty path is an error), and
+otherwise by order when the branch counts agree. Each control branch holds one value;
+Palette, Thresholds, Threshold colours and Threshold sides branches hold that branch's list.
+Grafted single colours (`{0}` #000, `{1}` #FFF) and colour-only trees wired to a single-branch
+Values input still make one custom palette, and a flat list of palette names (Viridis, Heat)
+gives one palette per branch; names that are also colours (Teal, Blue) stay colour stops unless
+Scale scope is Per branch. Files saved before per-branch scales keep Flatten on **Thresholds**,
+**Threshold colours** and **Threshold sides** (right-click those inputs to clear Flatten if you
+want per-branch thresholds).
+
+Per-branch legends come out on **Legend** at their branch paths and share one automatic slot. A
+single Title gets the branch path appended (`Legend {0;1}`); a Title per branch is used as is.
+An empty branch gets a legend only when it has both Min and Max; a branch with no finite values
+and no bounds is grey and left out of the Legend output. With Values unwired, a list of Min/Max
+pairs makes one standalone legend per pair. Messages from a branch start with its path, and an
+error on any branch stops the whole solve so no partial outputs appear.
+
 | Colour Scale input | Nick | Access | Default / meaning |
 |---|---|---|---|
-| Values | V | Number tree, optional | Numbers to colour; one scale across branches. |
-| Palette | P | Text tree, flattened, optional | Teal; right-click a name (with swatch previews), or wire 2–256 colours (`#RRGGBB`, `#RRGGBBAA`, `R,G,B`, `A,R,G,B`, or named colours; 3-digit `#RGB` is not accepted). |
-| Min | Mn | Number, optional | Value at the first colour. The Range menu supplies the default. |
-| Max | Mx | Number, optional | Value at the last colour. The Range menu supplies the default. |
-| Mid | Md | Number, optional | Centre, except diverging/Status ranges spanning zero use 0. Must be strictly between Min and Max. |
-| Unit | U | Text | Empty; shown on the legend. |
-| Title | T | Text | Legend. |
-| Slot | S | Text option, optional | Automatic. |
-| Below | Bl | Colour, optional | Colour for values below Min; unset uses the first colour. Alpha is ignored. |
-| Above | Ab | Colour, optional | Colour for values above Max; unset uses the last colour. Alpha is ignored. |
-| Thresholds | Th | Number list, optional | Cutoffs for stepped colours. |
-| Threshold colours | TC | Colour list, optional | One colour for all cutoffs or one for each. |
-| Threshold sides | TS | Text list, optional | Right-click Above or Below. Leave empty for Above, or supply one side for all cutoffs or one per cutoff. |
+| Values | V | Number tree, optional | Numbers to colour; one scale across branches unless scales are per branch. |
+| Palette | P | Text tree, optional | Teal; right-click a name (with swatch previews), or wire 2–256 colours (`#RRGGBB`, `#RRGGBBAA`, `R,G,B`, `A,R,G,B`, or named colours; 3-digit `#RGB` is not accepted). A list of names or a tree of palettes gives one per branch. |
+| Min | Mn | Number tree, optional | Value at the first colour; one, or one per branch. The Range menu supplies the default. |
+| Max | Mx | Number tree, optional | Value at the last colour; one, or one per branch. The Range menu supplies the default. |
+| Mid | Md | Number tree, optional | Centre, except diverging/Status ranges spanning zero use 0. Must be strictly between Min and Max. One, or one per branch. |
+| Unit | U | Text tree, optional | Empty; shown on the legend. One, or one per branch. |
+| Title | T | Text tree, optional | Legend; suffixed with the branch path when per branch. One, or one per branch. |
+| Slot | S | Text option tree, optional | Automatic. One, or one per branch. |
+| Below | Bl | Colour tree, optional | Colour for values below Min; unset uses the first colour. Alpha is ignored. One, or one per branch. |
+| Above | Ab | Colour tree, optional | Colour for values above Max; unset uses the last colour. Alpha is ignored. One, or one per branch. |
+| Thresholds | Th | Number tree, optional | Cutoffs for stepped colours; one list for all, or one branch per Values branch. |
+| Threshold colours | TC | Colour tree, optional | One colour for all cutoffs or one for each (per branch when grafted). |
+| Threshold sides | TS | Text tree, optional | Right-click Above or Below. Leave empty for Above, or supply one side for all cutoffs or one per cutoff (per branch when grafted). |
 
-Outputs: **Colours (C)** colour tree, **Legend (L)** card. Mid is the value at the
+Outputs: **Colours (C)** colour tree, **Legend (L)** card tree (one legend at `{0}`, or one per
+branch path). Mid is the value at the
 palette's middle colour; each side of it is linear, and automatic bounds grow to include
 it. The legend is drawn from the same mapping as the model colours, so the two always
-agree. Give one Title, Unit, Slot, Min, Max, Mid, Below and Above per component: it makes one legend.
+agree. Give one Title, Unit, Slot, Min, Max, Mid, Below and Above for one legend, or one per branch for a legend each.
 
 Thresholds recolour values at or beyond each cutoff, including values outside the scale.
 The highest matching Above cutoff wins, followed by the lowest matching Below cutoff.

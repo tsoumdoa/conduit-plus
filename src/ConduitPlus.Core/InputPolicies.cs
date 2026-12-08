@@ -6,7 +6,10 @@ namespace ConduitPlus.Core;
 public static class CardIdentity
 {
     public static string ForIteration(string instanceId, int iteration) => iteration == 0 ? instanceId : $"{instanceId}:{iteration.ToString(CultureInfo.InvariantCulture)}";
-    public static string Source(string id) => id.Length > 33 && id[32] == ':' && Guid.TryParseExact(id[..32], "N", out _) && int.TryParse(id[33..], NumberStyles.None, CultureInfo.InvariantCulture, out _) ? id[..32] : id;
+    /// <summary>Per-branch Colour Scale legends: one card per Values path, grouped with their component.</summary>
+    public static string ForBranch(string instanceId, string path) => $"{instanceId}:{path}";
+    public static string Source(string id) => id.Length > 33 && id[32] == ':' && Guid.TryParseExact(id[..32], "N", out _) &&
+        (int.TryParse(id[33..], NumberStyles.None, CultureInfo.InvariantCulture, out _) || id.Length > 34 && id[33] == '{' && id[^1] == '}') ? id[..32] : id;
 }
 
 public static class InputKeys
