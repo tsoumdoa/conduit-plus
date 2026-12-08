@@ -146,7 +146,7 @@ public sealed class ColourScaleTreeTests
         var palette = Assert.Throws<ArgumentException>(() => ColourScaleTree.Create(Request() with
             { Scope = ColourScaleScope.Shared, Palette = Flat("Viridis", "Heat") }));
         Assert.Contains("Palette has several values", palette.Message);
-        // Thresholds and grafted colour stops still flatten into the single scale.
+        // Thresholds and grafted or multi-branch colour stops still flatten into the single scale.
         var shared = ColourScaleTree.Create(Request() with
         {
             Scope = ColourScaleScope.Shared,
@@ -159,6 +159,18 @@ public sealed class ColourScaleTreeTests
         var legend = shared.Legends.Single().Legend;
         Assert.Equal(2, legend.Thresholds!.Entries.Length);
         Assert.Equal("#000000", legend.Colors![0]);
+
+        var multiColourShared = ColourScaleTree.Create(Request() with
+        {
+            Scope = ColourScaleScope.Shared,
+            Palette = [B("{0}", "#000000", "#808080"), B("{1}", "#FFFFFF")],
+        });
+        Assert.False(multiColourShared.IsPerBranch);
+        Assert.Equal(["#000000", "#808080", "#FFFFFF"], multiColourShared.Legends.Single().Legend.Colors);
+
+        var namedTreeShared = Assert.Throws<ArgumentException>(() => ColourScaleTree.Create(Request() with
+            { Scope = ColourScaleScope.Shared, Palette = [B("{0}", "Viridis"), B("{1}", "Heat")] }));
+        Assert.Contains("Palette has several values", namedTreeShared.Message);
     }
 
     [Fact]
@@ -170,10 +182,28 @@ public sealed class ColourScaleTreeTests
         var grafted = ColourScaleTree.Create(Request() with { Palette = [B("{0}", "#000000"), B("{1}", "255,255,255"), B<string>("{2}")] });
         Assert.False(grafted.IsPerBranch);
         Assert.Equal("#FFFFFF", grafted.Legends.Single().Legend.Colors![^1]);
-        // Names that are also CSS colours stay stops in Auto.
+        // Single-branch Values + multi-branch colour stops also flatten in Auto for backwards compatibility.
+        var singleValuesMultiStops = ColourScaleTree.Create(Request([B<double?>("{0}", 1, 2, 3)]) with
+            { Palette = [B("{0}", "#000000", "#808080"), B("{1}", "#FFFFFF")] });
+        Assert.False(singleValuesMultiStops.IsPerBranch);
+        Assert.Equal(["#000000", "#808080", "#FFFFFF"], singleValuesMultiStops.Legends.Single().Legend.Colors);
+        // Grafted Red/Blue stays a 2-stop custom palette in Auto, Shared, and PerBranch.
+        foreach (var mode in new[] { ColourScaleScope.Auto, ColourScaleScope.Shared, ColourScaleScope.PerBranch })
+        {
+            var redBlue = ColourScaleTree.Create(Request() with { Scope = mode, Palette = [B("{0}", "Red"), B("{1}", "Blue")] });
+            Assert.Equal(mode == ColourScaleScope.PerBranch, redBlue.IsPerBranch);
+            Assert.All(redBlue.Legends, l => Assert.Equal(["#FF0000", "#0000FF"], [l.Legend.Colors![0], l.Legend.Colors![^1]]));
+        }
+        // Names that are also CSS colours stay stops in Auto (flat or grafted) unless Scale scope is Per branch.
         var css = ColourScaleTree.Create(Request() with { Palette = Flat("Teal", "Blue") });
         Assert.False(css.IsPerBranch);
         Assert.Equal("#0000FF", css.Legends.Single().Legend.Colors![^1]);
+        var graftedCssAuto = ColourScaleTree.Create(Request() with { Palette = [B("{0}", "Teal"), B("{1}", "Blue")] });
+        Assert.False(graftedCssAuto.IsPerBranch);
+        Assert.Equal(["#008080", "#0000FF"], [graftedCssAuto.Legends.Single().Legend.Colors![0], graftedCssAuto.Legends.Single().Legend.Colors![^1]]);
+        var graftedCssPer = ColourScaleTree.Create(Request() with { Scope = ColourScaleScope.PerBranch, Palette = [B("{0}", "Teal"), B("{1}", "Blue")] });
+        Assert.Equal("#C8EEE8", graftedCssPer.Legends[0].Legend.Colors![0]);
+        Assert.Equal("#CFE8FE", graftedCssPer.Legends[1].Legend.Colors![0]);
     }
 
     [Fact]
@@ -246,6 +276,10 @@ public sealed class ColourScaleTreeTests
         Assert.Equal(["{0}", "{1}", "{2}"], bounded.Legends.Select(l => l.Path));
         Assert.Empty(bounded.ColourBranches[1].Colours);
         Assert.Equal([Palettes.Missing, Palettes.Missing], bounded.ColourBranches[2].Colours);
+
+        var allEmpty = ColourScaleTree.Create(Request([B<double?>("{0}"), B<double?>("{1}")]) with { Scope = ColourScaleScope.PerBranch });
+        Assert.Empty(allEmpty.Legends);
+        Assert.Contains("Connect Values (or set Min and Max).", Texts(allEmpty, ColourMessageLevel.Warning));
     }
 
     [Fact]
@@ -256,7 +290,11 @@ public sealed class ColourScaleTreeTests
         Assert.Empty(r.ColourBranches);
         Assert.Equal(["{0}", "{1}"], r.Legends.Select(l => l.Path));
         Assert.Equal(["Heat {0}", "Heat {1}"], r.Legends.Select(l => l.Legend.Title));
-        Assert.Contains("Branch {2} is empty and has no Min/Max; omitted from Legend.", Texts(r, ColourMessageLevel.Remark));
+        Assert.Contains("Branch {2} has no Min/Max pair; omitted from Legend.", Texts(r, ColourMessageLevel.Remark));
+        var minOnly = ColourScaleTree.Create(new() { CardId = Id, Min = Flat<double?>(0, 10) });
+        Assert.Empty(minOnly.Legends);
+        Assert.Contains("Connect Values (or set Min and Max).", Texts(minOnly, ColourMessageLevel.Warning));
+        Assert.Contains("Branch {0} has no Min/Max pair; omitted from Legend.", Texts(minOnly, ColourMessageLevel.Remark));
         var tree = ColourScaleTree.Create(new() { CardId = Id, Min = Flat<double?>(0), Max = [B<double?>("{4}", 5), B<double?>("{6}", 9)] });
         Assert.Equal(["{4}", "{6}"], tree.Legends.Select(l => l.Path));
         var titlesOnly = ColourScaleTree.Create(new() { CardId = Id, Title = Flat<string?>("A", "B") });
@@ -275,7 +313,12 @@ public sealed class ColourScaleTreeTests
         Assert.Equal("{1}: Min (50) must be less than Max (40).", e.Message);
         var one = ColourScaleTree.Create(Request([B<double?>("{3}", 1, null)]) with { Scope = ColourScaleScope.PerBranch, Title = Flat<string?>("Solo") });
         Assert.Equal("Solo", one.Legends.Single().Legend.Title);
+        Assert.Equal(Id, one.Legends.Single().Legend.Id);
         Assert.Contains("1 missing value shown in grey (#B4B7BD).", Texts(one, ColourMessageLevel.Remark));
+        var blankBroadcast = ColourScaleTree.Create(Request() with { Scope = ColourScaleScope.PerBranch, Title = Flat<string?>("") });
+        Assert.Equal(["{0}", "{1}"], blankBroadcast.Legends.Select(l => l.Legend.Title));
+        var explicitBlank = ColourScaleTree.Create(Request() with { Title = Flat<string?>("A", "") });
+        Assert.Equal(["A", ""], explicitBlank.Legends.Select(l => l.Legend.Title));
         Assert.Throws<ArgumentException>(() => ColourScaleTree.Create(Request([B<double?>("{3}", 5, 6)]) with
             { Scope = ColourScaleScope.PerBranch, Min = Flat<double?>(9), Max = Flat<double?>(1) }));
     }

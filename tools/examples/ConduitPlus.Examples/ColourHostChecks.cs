@@ -102,17 +102,21 @@ internal static class ColourHostChecks
         Require(sharedScale.RuntimeMessages(GH_RuntimeMessageLevel.Error).Any(s => s.Contains("Shared across tree")) &&
             sharedScale.Params.Output[1].VolatileData.DataCount == 0, "Scale scope Shared must reopen and reject per-branch Titles.");
         doc.RemoveObject(sharedScale, false);
-        // Files saved before per-branch scales archived item/list access and a single Legend.
+        // Files saved before per-branch scales archived item/list access, Flatten on thresholds, and a single Legend.
+        var legacySource = Add(new ColourScaleComponent());
+        for (var i = 10; i <= 12; i++) legacySource.Params.Input[i].DataMapping = GH_DataMapping.Flatten;
         var oldArchive = new GH_IO.Serialization.GH_LooseChunk("Old");
-        Require(scale.Write(oldArchive), "Colour Scale must archive.");
+        Require(legacySource.Write(oldArchive), "Colour Scale must archive.");
         oldArchive.RemoveItem(ColourRangeSettings.ScopeKey);
         for (var i = 2; i <= 12; i++)
             (oldArchive.FindChunk("param_input", i) as GH_IO.Serialization.GH_IWriter)?.SetInt32("Access", (int)(i >= 10 ? GH_ParamAccess.list : GH_ParamAccess.item));
         (oldArchive.FindChunk("param_output", 1) as GH_IO.Serialization.GH_IWriter)?.SetInt32("Access", (int)GH_ParamAccess.item);
         var oldScale = Add(new ColourScaleComponent());
         Require(oldScale.Read(oldArchive) && Enumerable.Range(2, 11).All(i => oldScale.Params.Input[i].Access == GH_ParamAccess.tree) &&
-            oldScale.Params.Output[1].Access == GH_ParamAccess.tree, "Old Colour Scale files must reopen with tree access.");
+            Enumerable.Range(10, 3).All(i => oldScale.Params.Input[i].DataMapping == GH_DataMapping.Flatten) &&
+            oldScale.Params.Output[1].Access == GH_ParamAccess.tree, "Old Colour Scale files must reopen with tree access and keep legacy Flatten.");
         doc.RemoveObject(oldScale, false);
+        doc.RemoveObject(legacySource, false);
         Text(scale, 6, "single");
         var palette = (Param_String)scale.Params.Input[1]; palette.PersistentData.Clear();
         palette.PersistentData.Append(new GH_String("#000000"), new GH_Path(0));

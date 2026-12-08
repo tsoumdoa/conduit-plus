@@ -110,7 +110,9 @@ public static class ColourScaleTree
             if (items.Count == 0 && !bounded)
             {
                 if (branchCount > 0) colourBranches.Add(new(path, []));
-                messages.Add(new(ColourMessageLevel.Remark, $"Branch {path} is empty and has no Min/Max; omitted from Legend."));
+                messages.Add(new(ColourMessageLevel.Remark, branchCount > 0
+                    ? $"Branch {path} is empty and has no Min/Max; omitted from Legend."
+                    : $"Branch {path} has no Min/Max pair; omitted from Legend."));
                 continue;
             }
             if (finite == 0 && !bounded)
@@ -120,12 +122,20 @@ public static class ColourScaleTree
                 continue;
             }
             // Per-branch titles are verbatim; a shared title is suffixed so legends stay distinguishable.
-            var title = titles[i] is { } t && titleExplicit ? t : prefixed ? $"{titles[i] ?? "Legend"} {path}" : titles[i] ?? "Legend";
+            var title = titleExplicit
+                ? titles[i] ?? $"Legend {path}"
+                : !prefixed
+                    ? titles[i] ?? "Legend"
+                    : titles[i] is null
+                        ? $"Legend {path}"
+                        : string.IsNullOrWhiteSpace(titles[i])
+                            ? path
+                            : $"{titles[i]} {path}";
             ColourScaleResult result;
             try
             {
                 result = ColourScale.Create(items, palettes[i], min[i], max[i], mid[i], title, units[i] ?? "",
-                    CardIdentity.ForBranch(request.CardId, path), slots[i], below[i], above[i], request.RangeMode, request.ClipPercent,
+                    prefixed ? CardIdentity.ForBranch(request.CardId, path) : request.CardId, slots[i], below[i], above[i], request.RangeMode, request.ClipPercent,
                     thresholds[i].Items, thresholdColours[i].Supplied && !Unused(i) ? thresholdColours[i].Items : null,
                     thresholdSides[i].Supplied && !Unused(i) ? thresholdSides[i].Items : null);
             }
@@ -134,6 +144,8 @@ public static class ColourScaleTree
             legends.Add(new(path, result.Legend));
             messages.AddRange(result.Messages.Select(m => prefixed ? m with { Text = $"{path}: {m.Text}" } : m));
         }
+        if (legends.Count == 0 && !messages.Any(m => m.Level == ColourMessageLevel.Warning))
+            messages.Add(new(ColourMessageLevel.Warning, ConnectValues));
         return new([.. colourBranches], [.. legends], true, [.. messages]);
     }
 
@@ -224,9 +236,14 @@ public static class ColourScaleTree
         var all = branches.SelectMany(b => b.Items).ToArray();
         string[] paths = branches.Select(b => b.Path).ToArray();
         if (all.Length == 0) return new(Shape.Default, [], branches, paths);
-        // Grafted stops ({0}: #000, {1}: #FFF) are one custom palette, as before per-branch scales.
+        // Grafted stops ({0}: #000, {1}: #FFF, or {0}: Red, {1}: Blue) and Shared colour trees flatten into one custom palette.
         var nonEmpty = branches.Where(b => b.Items.Count > 0).ToArray();
-        if (branches.Count >= 2 && nonEmpty.All(b => b.Items.Count == 1 && Palettes.IsColour(b.Items[0]) && !Palettes.IsName(b.Items[0])))
+        if (scope == ColourScaleScope.Shared && branches.Count >= 2 && all.All(Palettes.IsColour))
+            return new(Shape.Broadcast, Palettes.NormalizeInput(all), branches, paths);
+        if (scope == ColourScaleScope.Auto && branchCount == 1 && branches.Count >= 2 && all.All(Palettes.IsColour) && all.Any(i => !Palettes.IsName(i)))
+            return new(Shape.Broadcast, Palettes.NormalizeInput(all), branches, paths);
+        if (branches.Count >= 2 && nonEmpty.All(b => b.Items.Count == 1 && Palettes.IsColour(b.Items[0])) &&
+            (scope != ColourScaleScope.PerBranch || nonEmpty.Any(b => !Palettes.IsName(b.Items[0]))))
             return new(Shape.Broadcast, Palettes.NormalizeInput(all), branches, paths);
         if (branches.Count == 1)
         {

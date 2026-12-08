@@ -390,22 +390,26 @@ The range settings are saved with the component and support Undo.
   colours and legend, and a quiet remark says so.
 - **Per branch** always gives each Values branch its own scale, so the Range menu finds
   separate bounds per branch even with nothing else wired.
-- **Shared across tree** always makes one scale; a control with several values is an error.
+- **Shared across tree** always makes one scale; **Thresholds** trees and colour-only **Palette** trees flatten into it, while multi-value scalar controls or multiple named palettes error.
 
 A control with one value applies to every branch. A flat list matches branches in order and
 must have one entry per branch (a null entry uses the default). A tree matches by path where
 paths agree (missing branches use the default; an unmatched non-empty path is an error), and
 otherwise by order when the branch counts agree. Each control branch holds one value;
 Palette, Thresholds, Threshold colours and Threshold sides branches hold that branch's list.
-Grafted single colours (`{0}` #000, `{1}` #FFF) still make one custom palette, and a flat list of
-palette names (Viridis, Heat) gives one palette per branch; names that are also colours
-(Teal, Blue) stay colour stops unless Scale scope is Per branch.
+Grafted single colours (`{0}` #000, `{1}` #FFF) and colour-only trees wired to a single-branch
+Values input still make one custom palette, and a flat list of palette names (Viridis, Heat)
+gives one palette per branch; names that are also colours (Teal, Blue) stay colour stops unless
+Scale scope is Per branch. Files saved before per-branch scales keep Flatten on **Thresholds**,
+**Threshold colours** and **Threshold sides** (right-click those inputs to clear Flatten if you
+want per-branch thresholds).
 
 Per-branch legends come out on **Legend** at their branch paths and share one automatic slot. A
 single Title gets the branch path appended (`Legend {0;1}`); a Title per branch is used as is.
 An empty branch gets a legend only when it has both Min and Max; a branch with no finite values
 and no bounds is grey and left out of the Legend output. With Values unwired, a list of Min/Max
-pairs makes one standalone legend per pair. Messages from a branch start with its path.
+pairs makes one standalone legend per pair. Messages from a branch start with its path, and an
+error on any branch stops the whole solve so no partial outputs appear.
 
 | Colour Scale input | Nick | Access | Default / meaning |
 |---|---|---|---|
