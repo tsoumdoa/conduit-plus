@@ -9,17 +9,22 @@ public sealed record DiagramPaletteResult(string[] Colours, ColourMessage[] Mess
 public static class DiagramPalette
 {
     public static DiagramPaletteResult Create(string? style, int count, int shift = 0, PaletteOrderMode orderMode = PaletteOrderMode.Stable) =>
-        Create(string.IsNullOrWhiteSpace(style) ? null : [style], count, shift, orderMode);
+        CreateFromPalette(string.IsNullOrWhiteSpace(style) ? null : [style], count, shift, orderMode);
 
     /// <summary>A named style (optionally " reversed") or 2–256 custom seed colours; empty uses Programme.</summary>
-    public static DiagramPaletteResult Create(IReadOnlyList<string>? palette, int count, int shift = 0, PaletteOrderMode orderMode = PaletteOrderMode.Stable)
+    public static DiagramPaletteResult CreateFromPalette(IReadOnlyList<string>? palette, int count, int shift = 0, PaletteOrderMode orderMode = PaletteOrderMode.Stable)
     {
         ColourPalette.ValidateCount(count);
         var values = palette?.Where(v => !string.IsNullOrWhiteSpace(v)).Select(v => v.Trim()).ToArray() ?? [];
         if (count == 0)
         {
-            // Still reject malformed custom colours, but an unknown name has nothing to warn about.
-            if (values.Length > 1) Palettes.Resolve(values, "Programme", []);
+            if (values.Length > 1)
+            {
+                ThrowIfMultiplePaletteNames(values);
+                Palettes.Resolve(values, "Programme", []);
+            }
+            else if (values.Length == 1 && (values[0].StartsWith('#') || values[0].Contains(',') || Palettes.TryColour(values[0], out _)))
+                Palettes.Resolve(values, "Programme", []);
             return new([], []);
         }
         var messages = new List<ColourMessage>();
@@ -40,7 +45,11 @@ public static class DiagramPalette
             }
             resolved = reversed ? named with { Name = named.Name + " reversed", Colours = [.. named.Colours.Reverse()] } : named;
         }
-        else resolved = Palettes.Resolve(values, "Programme", messages);
+        else
+        {
+            ThrowIfMultiplePaletteNames(values);
+            resolved = Palettes.Resolve(values, "Programme", messages);
+        }
 
         if (resolved.Kind != PaletteKind.Categorical)
         {
@@ -58,5 +67,19 @@ public static class DiagramPalette
         if (count > 24)
             messages.Add(new(ColourMessageLevel.Remark, $"{count} colours: colours beyond 24 are harder to distinguish at a glance."));
         return new(colours, messages.ToArray());
+    }
+
+    private static bool IsPaletteName(string value)
+    {
+        var name = value.Trim();
+        if (name.EndsWith(" reversed", StringComparison.OrdinalIgnoreCase)) name = name[..^9].TrimEnd();
+        var normal = name.Replace('–', '-');
+        return Palettes.All.Any(p => string.Equals(p.Name.Replace('–', '-'), normal, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static void ThrowIfMultiplePaletteNames(string[] values)
+    {
+        if (values.Length > 1 && values.Any(IsPaletteName))
+            throw new ArgumentException("Style takes one palette name, or 2–256 seed colours; use separate Colour Palette components for multiple styles.");
     }
 }

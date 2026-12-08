@@ -282,17 +282,17 @@ to **Overlay**, **Canvas Card**, or **Canvas Overlay**.
 | Text | Optional title, text with explicit newlines and word wrapping, width (default 280) and slot; capped at 30 lines with an ellipsis. |
 | Legend | Colors and labels for categorical swatches; set both Min and Max (typed or wired) for a gradient with nice ticks and optional unit. Optional categorical keys enable brushing and selection; appended Members defines one group per entry (requires explicit Keys). Gradient mode rejects Members. One bound warns and keeps swatches when labels match; otherwise supply matching labels or both bounds. |
 | Key Legend | Required Keys (display labels) and Colors, optional text Values, title and slot. A simple display-only colour key with no selection or linked geometry. |
-| Colour Scale | Colour: Values tree, Palette (Blue), optional Min/Max/Mid, Unit, Title, Slot and optional Below/Above colours and thresholds → Colours tree and a finished gradient Legend. One scale spans every branch; outputs keep the input paths. |
-| Colour Palette | Colour: Style (Programme), Count (8), Shift (0) → Colours and #RRGGBB Hex lists. Curated diagram styles keep the first colours the same when Count grows. |
-| Colour Categories | Colour: Categories tree, optional member Keys, Palette (Categorical), Order, Title and Slot → Colours tree, Legend, distinct Categories, Category colours, Group keys and Members for a grouped Bar. Order pins colours across filtering; right-click Show counts defaults on. |
+| Colour Scale | Colour: Values tree, Palette (Teal; right-click shows swatch previews), optional Min/Max/Mid, Unit, Title, Slot and optional Below/Above colours and thresholds → Colours tree and a finished OKLab gradient Legend. One scale spans every branch; outputs keep the input paths. |
+| Colour Palette | Colour: Style (Programme, or 2–256 custom seed colours; right-click shows swatch previews), Count (8), Shift (0) → Colours and #RRGGBB Hex lists. Right-click **Order** chooses **Stable prefix** (default; growing Count keeps the first colours) or **Even spread**; never repeats via dynamic OKLCH extension up to 256. |
+| Colour Categories | Colour: Categories tree, optional member Keys, Palette (Programme, or 2–256 custom seed colours), Order, Title and Slot → Colours tree, Legend, distinct Categories, Category colours, Group keys and Members for a grouped Bar. Order pins colours across filtering; right-click **Show counts** defaults on and **Assign by** chooses First appearance, Alphabetical (natural numeric), or Stable name (fixed 256-colour pool). |
 | Table | Headers (H); optional Rows (R), one text-tree branch per row; Keys (K), default first-column values when unique and valid, otherwise 1…n with a remark; Title (T, default “Table”); Slot (S); Visible rows (N, default 8); Width (W, default 380 CSS px); appended Columns (Co, index 7), one text-tree branch per column; appended Decimals (D, index 8), optional 0–12 numeric display precision. Set exactly one of Rows or Columns. |
 | Link | Geometry tree and optional Keys list: defaults to 1…n per branch, or per item for a single branch. Explicit keys match branch count (preferred), otherwise flattened item count. Repeated keys combine geometry. |
 | Scope | Optional Name is a display label only; wire its typed token to Canvas Card and Overlay to share selection and hover within this GH document. |
 | Overlay | Cards, optional Links, Theme, Scope, View and Size inputs; Selection and Events outputs. Empty items warn and are skipped; foreign items and duplicate card IDs report their index, while valid siblings still draw. Publication failures appear as runtime errors. With Links wired, zero key overlap warns with examples; individual unmatched cards get Remarks when others match. Auto theme by default for new components. **Size** (right-click 0.75–1.5×) scales all of that Overlay's cards. **View** defaults to Active viewport, which follows the bound document's active view on data solves while interaction solves stay in the bound view. Right-click View to pick an open standard viewport, or wire its name (trimmed, case-insensitive). The Overlay stays on that viewport if Rhino renames it, for example after `_SetView`; the name is looked up again when the file is reopened. A name that isn't open draws nothing and warns, then reconnects when that viewport appears. |
 | Canvas Overlay | Cards (tree), optional Theme and Scope → Selection. Pins cards at a fixed screen size inside the Grasshopper window; uses each card's Slot. See the Canvas Overlay section for preview layout limits. |
 | Canvas Card | Cards in input tree order, up to 12 unique cards in a left-aligned stack; empty items warn, duplicates show once. Each card keeps its width, sort, scrollbar and GH hover tooltips. One shared selection/Clear domain; optional Scope input and Selection union output. Right-click → Theme. |
-| Demo Rooms | Examples: Plan scale → 17 keyed planar room faces, names/types, areas/minima/deltas, schedule, GIA/net/circulation metrics and status/type colors. |
-| Demo Massing | Examples: Extra floors → six keyed breps, site boundary, floors/heights/limits/GFA/uses, schedule, zoning summaries and use colors. |
+| Demo Rooms | Examples: Plan scale → 17 keyed planar room faces, names/types, areas/minima/deltas, schedule, GIA/net/circulation metrics and status/type colours (Programme style). |
+| Demo Massing | Examples: Extra floors → six keyed breps, site boundary, floors/heights/limits/GFA/uses, schedule, zoning summaries and use colours (Programme style). |
 | Demo Truss | Examples: Span, Bays, Depth and Load → keyed members, illustrative utilisation/deflection/mass, table rows and summaries. |
 
 Card components are under **Cards**; Link, Scope, Overlay, Canvas Card and Canvas Overlay are under **Display**.
@@ -368,7 +368,7 @@ Hover a dot for its value or a bar for its range and count. Click a bar to selec
 3. Connect **Colours** to Custom Preview and **Legend** to Overlay (or Canvas Card).
 
 Maps numbers to colours and a finished ordinary Legend. Colours can also feed
-Bar → Colors. Values retain their tree paths, item counts and empty branches; one range spans the whole tree. Set either bound by typing or wiring;
+Bar → Colours. Values retain their tree paths, item counts and empty branches; one range spans the whole tree. Set either bound by typing or wiring;
 set both for a legend with no Values. Out-of-range values use the end colours unless
 you set **Below** and/or **Above**. Each supplied colour adds an outward triangular
 cap to that end of the legend. Values equal to Min/Max still use the gradient endpoints.
@@ -384,7 +384,7 @@ The range settings are saved with the component and support Undo.
 | Colour Scale input | Nick | Access | Default / meaning |
 |---|---|---|---|
 | Values | V | Number tree, optional | Numbers to colour; one scale across branches. |
-| Palette | P | Text tree, flattened, optional | Blue; right-click a name, or wire 2–32 colours. |
+| Palette | P | Text tree, flattened, optional | Teal; right-click a name (with swatch previews), or wire 2–256 colours (`#RRGGBB`, `#RRGGBBAA`, `R,G,B`, `A,R,G,B`, or named colours; 3-digit `#RGB` is not accepted). |
 | Min | Mn | Number, optional | Value at the first colour. The Range menu supplies the default. |
 | Max | Mx | Number, optional | Value at the last colour. The Range menu supplies the default. |
 | Mid | Md | Number, optional | Centre, except diverging/Status ranges spanning zero use 0. Must be strictly between Min and Max. |
@@ -413,33 +413,34 @@ Thresholds to 0.9 and 1.0 with amber and red Threshold colours.
 **Colour Categories**
 
 1. Wire text to **Categories**, and optionally member **Keys** and a complete **Order**.
-2. Right-click **Palette** to choose, or wire your own colours (one per category, repeating).
+2. Right-click **Palette** to choose (default **Programme**, with swatch previews), or wire 2–256 of your own colours (extended automatically in OKLCH if there are more categories).
 3. Connect **Colours** to Custom Preview and **Legend** to Overlay (or Canvas Card).
 
 Maps text to swatches. Wire the complete category list to
 **Order** to pin each category's colour and row even when filtering removes its
 items. Absent categories keep a zero-count row and, when keyed, an empty Members
-branch. Unlisted categories append with a warning. Without Order, colours follow
-first appearance. Category names are case-sensitive; blank values become **No data**,
+branch. Unlisted categories append with a warning. Without Order, right-click **Assign by** (saved with Undo) chooses **First appearance** (default), **Alphabetical** (natural numeric order, e.g. Level 2 before Level 10), or **Stable name** (hashes each category name into a fixed 256-colour pool so surviving categories keep their colours when others are filtered out). Category names are case-sensitive; blank values become **No data**,
 always last and grey. Ordered palettes sample first to last category (Status with
-two categories is Good/Bad; with three it adds Warning). Categorical and custom
-palettes repeat when exhausted and warn; they do not invent extra hues.
+two categories is Good/Bad; with three it adds Warning). Categorical styles and
+custom seed palettes extend deterministically in OKLCH up to 256 distinct
+colours without repeating (emitting a quiet remark past 24 categories or when
+extending custom seeds; only past 256 categories do colours repeat with a warning).
 
 | Colour Categories input | Nick | Access | Default / meaning |
 |---|---|---|---|
 | Categories | Ca | Text tree | One category per item. Order alone can supply empty rows. |
 | Keys | K | Text tree, optional | One member key per item in path order, as on Link; enables selectable legend groups. |
-| Palette | P | Text tree, flattened, optional | Categorical; right-click a name, or wire 2–32 colours. |
+| Palette | P | Text tree, flattened, optional | Programme; right-click a name (with swatch previews), or wire 2–256 colours. |
 | Order | O | Text tree, flattened, optional | First appearance; a complete, unique list pins colours. |
 | Title | T | Text | Legend; group keys are generated as `Title:Category@xxxxxxxx` (the first 8 hex digits of the component InstanceGuid). |
 | Slot | S | Text option, optional | Automatic. |
 
 | Colour Categories output | Nick | Access | Connect to |
 |---|---|---|---|
-| Colours | C | Colour tree | Custom Preview or per-item Bar Colors; same paths/items as Categories. |
+| Colours | C | Colour tree | Custom Preview or per-item Bar Colours; same paths/items as Categories. |
 | Legend | L | Card | Overlay or Canvas Card. |
 | Categories | Ca | Text list | Grouped Bar Labels, in legend order. |
-| Category colours | CC | Colour list | Grouped Bar Colors. |
+| Category colours | CC | Colour list | Grouped Bar Colours. |
 | Group keys | GK | Text list | Grouped Bar Keys; empty without Keys. |
 | Members | M | Text tree | Grouped Bar Members; one `{i}` branch per row including empty groups; empty without Keys. |
 
@@ -455,10 +456,11 @@ category has exactly one member (or one item without Keys); zero-count rows and 
 
 Both Palette inputs accept case-insensitive names, an ASCII hyphen in the diverging
 names, and typed ` reversed` after a name (the menu offers reversal for ordered palettes).
-Colour Scale warns and uses Blue for any named category palette, including diagram styles.
-Wired colour lists are opaque RGB (alpha
-is ignored), with evenly spaced stops on Colour Scale and discrete swatches on
-Colour Categories. The RGB values stay identical in Paper, Night, Smoke and Blueprint.
+Colour Scale warns and uses Teal for any named category palette, including diagram styles.
+Wired colour lists are opaque RGB (alpha is ignored; `#RRGGBB`, `#RRGGBBAA`, `R,G,B`,
+`A,R,G,B` and named colours are accepted, while 3-digit `#RGB` is not), with evenly spaced
+stops interpolated in OKLab on Colour Scale and discrete swatches (auto-extended in OKLCH
+when needed) on Colour Categories. The RGB values stay identical in Paper, Night, Smoke and Blueprint.
 To use a GH Gradient, wire its sampled colours and set the same Min/Max explicitly.
 
 | Palette | Colours, low-to-high or category order |
@@ -483,22 +485,24 @@ The Palette input menu also includes these ordered groups:
 2. Right-click **Palette** and choose **Programme**, **Primary**, **Pop**, **Pastel**, **Earth**, **Accent** or **Cool**.
 3. Wire **Legend** to **Overlay**. One name gets one swatch; a column of identical counts is hidden automatically.
 
-For colours by index, use **Colour Palette**: **Style (S)** defaults to Programme,
-**Count (N)** to 8 (0–256; zero gives empty outputs) and optional **Shift (Sh)** to 0;
-outputs are **Colours (C)** and
-**Hex (H)** lists. Wire Colours to **Key Legend → Colors** and set Count to your
-label list length. The first colours stay the same when Count grows; Shift skips
-colours and wraps, including negative shifts. Programme, Primary, Pop and Cool
-have 24 colours; Pastel, Earth and Accent have 16. Beyond that they repeat with a
-warning. A typed scale name such as Blue samples evenly and ignores Shift.
+For colours by index, use **Colour Palette**: **Style (S)** defaults to Programme (accepting
+a single palette name with swatch previews, or 2–256 custom seed colours — use separate
+components if you need multiple named styles), **Count (N)** to 8 (0–256; zero gives empty outputs)
+and optional **Shift (Sh)** to 0; outputs are **Colours (C)** and **Hex (H)** lists. Wire Colours to
+**Key Legend → Colours** and set Count to your label list length. Right-click **Order** chooses
+**Stable prefix** (default: the first colours never change when Count grows) or **Even spread**
+(rebalances all N colours together past the first two lead colours). Each style holds its
+8–12 curated lead colours and generates further distinct colours on demand in OKLCH up to 256
+without repeating or emitting overflow warnings (quiet remarks appear past 24 colours or when
+extending custom seeds). Positive Shift steps continuously up to 256; negative or longer shifts
+wrap cleanly. A typed scale name such as Teal samples evenly in OKLab and ignores Shift.
 
-Programme is confident mid-tone programme coding; Primary is bold with black;
+Programme is confident mid-tone programme coding (now Colour Categories' default); Primary is bold with black;
 Pop is bright and loud; Pastel is pale; Earth uses muted material tones; Accent
-pairs greys with red; Cool uses blues and greens with coral. These styles favour
-the diagram's look over colour-blind separation; **Categorical** remains Colour
-Categories' default. Exact tables and measured distances are in
+pairs greys with red; Cool uses blues and greens with coral. **Categorical** remains available in
+the menu when colour-blind separation is the top priority. Approved lead tables and measured distances are in
 [docs/diagram-palettes](docs/diagram-palettes/). Colours stay identical
-on all four themes, with the swatch outline preserving pale and dark edges.
+on all four themes, with the inset swatch outline on Legend, Labels and Distribution preserving pale and dark edges.
 Accent and Cool include near-black swatches that rely on outlines on Night; Accent
 is best for a handful of categories.
 

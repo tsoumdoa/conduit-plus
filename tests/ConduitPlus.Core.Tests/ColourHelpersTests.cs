@@ -29,6 +29,11 @@ public sealed class ColourHelpersTests
     {
         var p = Palettes.Resolve(["#ff000080", "0, 255, 0 (128)", "64,0,0,255"], "Blue", []);
         Assert.Equal(new[] { "#FF0000", "#00FF00", "#0000FF" }, p.Colours.ToArray());
+        var argb = Palettes.Resolve(["128, 10, 20, 30", "#11223380"], "Teal", []);
+        Assert.Equal(new[] { "#0A141E", "#112233" }, argb.Colours.ToArray());
+        var mixed = Palettes.Resolve(Palettes.NormalizeInput(["Red", "#00FF00"]), "Teal", []);
+        Assert.Equal(new[] { "#FF0000", "#00FF00" }, mixed.Colours.ToArray());
+        Assert.Throws<ArgumentException>(() => Palettes.Resolve(["#123", "#456"], "Teal", []));
         // OKLab midpoint (L = 0.5): the perceptual mid grey, darker than the sRGB byte average #808080.
         Assert.Equal("#636363", Palettes.Resolve(["#000000", "#FFFFFF"], "Blue", []).ColourAt(.5));
     }
@@ -69,6 +74,13 @@ public sealed class ColourHelpersTests
     [InlineData(257)]
     public void CustomPaletteSizeIsValidated(int count) => Assert.Throws<ArgumentException>(() =>
         Palettes.Resolve(Enumerable.Repeat("#000000", count).ToArray(), "Blue", []));
+
+    [Fact]
+    public void CustomPaletteAcceptsMaximumTwoHundredFiftySixColours()
+    {
+        var exact = Palettes.Resolve(Enumerable.Range(0, 256).Select(i => $"#{i:X2}1020").ToArray(), "Teal", []);
+        Assert.Equal(256, exact.Colours.Length);
+    }
 
     [Fact]
     public void InvalidColourDoesNotBecomeAnUnknownPalette() => Assert.Throws<ArgumentException>(() => Palettes.Resolve(["#oops"], "Blue", []));

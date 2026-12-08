@@ -50,7 +50,13 @@ public sealed class OkColorTests
         }
         Assert.Equal(0, OkColor.MaxChroma(0, 30));
         Assert.Equal(0, OkColor.MaxChroma(1, 30));
+        Assert.Equal(0, OkColor.MaxChroma(double.NaN, 30));
+        Assert.Equal(0, OkColor.MaxChroma(.5, double.NaN));
+        Assert.Equal(0, OkColor.MaxChroma(double.PositiveInfinity, 30));
         Assert.Equal(new ColorRgba(255, 255, 255), OkColor.FromOklch(1, .3, 40));
+        Assert.Throws<ArgumentException>(() => OkColor.FromOklch(double.NaN, .1, 30));
+        Assert.Throws<ArgumentException>(() => OkColor.FromOklch(.5, double.NaN, 30));
+        Assert.Throws<ArgumentException>(() => OkColor.FromOklch(.5, .1, double.PositiveInfinity));
     }
 
     [Fact]

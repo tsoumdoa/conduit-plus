@@ -10,7 +10,8 @@ public enum CvdKind { Protan, Deutan }
 
 /// <summary>
 /// sRGB ↔ linear RGB ↔ OKLab ↔ OKLCH (Björn Ottosson), gamut mapping, colour distance and
-/// colour-vision-deficiency simulation. Matrices match docs/diagram-palettes/make_palettes.py.
+/// colour-vision-deficiency simulation. Conversions and Machado matrices match docs/diagram-palettes/make_palettes.py
+/// (PaletteGenerator's score blends CVD distance differently).
 /// </summary>
 public static class OkColor
 {
@@ -76,7 +77,7 @@ public static class OkColor
     /// <summary>Largest chroma at this lightness and hue that stays inside sRGB [0, 1]³ (18-step binary search).</summary>
     public static double MaxChroma(double l, double hueDeg)
     {
-        if (l <= 0 || l >= 1) return 0;
+        if (!double.IsFinite(l) || !double.IsFinite(hueDeg) || l <= 0 || l >= 1) return 0;
         double lo = 0, hi = .5;
         for (var i = 0; i < 18; i++)
         {
@@ -89,6 +90,8 @@ public static class OkColor
     /// <summary>An sRGB colour from OKLCH, reducing chroma until it is inside the gamut.</summary>
     public static ColorRgba FromOklch(double l, double c, double hueDeg)
     {
+        if (!double.IsFinite(l) || !double.IsFinite(c) || !double.IsFinite(hueDeg))
+            throw new ArgumentException("OKLCH components must be finite.");
         l = Math.Clamp(l, 0, 1);
         c = Math.Max(0, c);
         var lab = FromLch(l, c, hueDeg);

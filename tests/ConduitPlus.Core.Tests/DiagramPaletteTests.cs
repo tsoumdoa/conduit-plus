@@ -6,6 +6,8 @@ namespace ConduitPlus.Core.Tests;
 
 public sealed class DiagramPaletteTests
 {
+    private static IEnumerable<ColourPalette> CategoricalPalettes => Palettes.All.Where(p => p.Kind == PaletteKind.Categorical);
+
     private static readonly Dictionary<string, int> LeadBase = new()
     {
         ["Programme"] = 12, ["Primary"] = 10, ["Pop"] = 11, ["Pastel"] = 10, ["Earth"] = 12, ["Accent"] = 8, ["Cool"] = 9,
@@ -92,33 +94,46 @@ public sealed class DiagramPaletteTests
         var spread = DiagramPalette.Create("Pastel", 20, orderMode: PaletteOrderMode.Spread);
         Assert.Equal(Palettes.Styles[3].Take(20, mode: PaletteOrderMode.Spread), spread.Colours);
         Assert.Empty(spread.Messages);
+        foreach (var p in CategoricalPalettes)
+        {
+            var wrappedSpread = p.Take(20, 237, PaletteOrderMode.Spread);
+            var baseSpread = p.Take(20, mode: PaletteOrderMode.Spread);
+            Assert.Equal(20, wrappedSpread.Distinct().Count());
+            Assert.Equal(Enumerable.Range(0, 20).Select(i => baseSpread[(237 + i) % 20]), wrappedSpread);
+        }
     }
 
     [Fact]
     public void CustomSeedColoursAndNamedListsResolveLikeTheStyleInput()
     {
-        Assert.Equal(DiagramPalette.Create("Pastel", 3).Colours, DiagramPalette.Create(["Pastel"], 3).Colours);
-        Assert.Equal(DiagramPalette.Create("Programme", 3).Colours, DiagramPalette.Create(Array.Empty<string>(), 3).Colours);
-        Assert.Equal(DiagramPalette.Create("Programme", 3).Colours, DiagramPalette.Create((IReadOnlyList<string>?)null, 3).Colours);
-        var reversed = DiagramPalette.Create(["Earth reversed"], 3).Colours;
+        Assert.Equal(DiagramPalette.Create("Pastel", 3).Colours, DiagramPalette.CreateFromPalette(["Pastel"], 3).Colours);
+        Assert.Equal(DiagramPalette.Create("Programme", 3).Colours, DiagramPalette.CreateFromPalette(Array.Empty<string>(), 3).Colours);
+        Assert.Equal(DiagramPalette.Create("Programme", 3).Colours, DiagramPalette.CreateFromPalette(null, 3).Colours);
+        var reversed = DiagramPalette.CreateFromPalette(["Earth reversed"], 3).Colours;
         Assert.Equal(Palettes.Styles[4].Colours.Reverse().Take(3), reversed);
-        var custom = DiagramPalette.Create(["#112233", "#445566"], 5);
+        var custom = DiagramPalette.CreateFromPalette(["#112233", "#445566"], 5);
         Assert.Equal(["#112233", "#445566"], custom.Colours.Take(2));
         Assert.Equal(5, custom.Colours.Distinct().Count());
         Assert.Equal("Custom palette has 2 colours; 3 more generated to match.", Assert.Single(custom.Messages).Text);
-        Assert.Empty(DiagramPalette.Create(["#112233", "#445566", "#778899"], 3).Messages);
-        Assert.Equal(["#445566", "#112233"], DiagramPalette.Create(["#112233", "#445566"], 2, -1).Colours);
-        var unknown = DiagramPalette.Create(["Nope"], 3);
+        Assert.Empty(DiagramPalette.CreateFromPalette(["#112233", "#445566", "#778899"], 3).Messages);
+        Assert.Equal(["#445566", "#112233"], DiagramPalette.CreateFromPalette(["#112233", "#445566"], 2, -1).Colours);
+        var unknown = DiagramPalette.CreateFromPalette(["Nope"], 3);
         Assert.Equal(Palettes.Styles[0].Take(3), unknown.Colours);
         Assert.Equal("Unknown style 'Nope'; using Programme. Right-click Style for the list.", Assert.Single(unknown.Messages).Text);
-        Assert.Throws<ArgumentException>(() => DiagramPalette.Create(["#112233"], 3));
-        Assert.Throws<ArgumentException>(() => DiagramPalette.Create(["#112233", "oops"], 3));
+        Assert.Throws<ArgumentException>(() => DiagramPalette.CreateFromPalette(["#112233"], 3));
+        Assert.Throws<ArgumentException>(() => DiagramPalette.CreateFromPalette(["#112233"], 0));
+        Assert.Throws<ArgumentException>(() => DiagramPalette.Create("#112233", 0));
+        Assert.Throws<ArgumentException>(() => DiagramPalette.CreateFromPalette(["#112233", "oops"], 3));
+        Assert.Contains("Style takes one palette name, or 2–256 seed colours",
+            Assert.Throws<ArgumentException>(() => DiagramPalette.CreateFromPalette(["Programme", "Pop"], 8)).Message);
+        Assert.Contains("Style takes one palette name, or 2–256 seed colours",
+            Assert.Throws<ArgumentException>(() => DiagramPalette.CreateFromPalette(["Programme", "Pop"], 0)).Message);
     }
 
     [Fact]
     public void DefaultsUnknownStyleInvalidCountAndOrderedSampling()
     {
-        Assert.Equal(Palettes.Styles[0].Take(8), DiagramPalette.Create((string?)null, 8).Colours);
+        Assert.Equal(Palettes.Styles[0].Take(8), DiagramPalette.Create(null, 8).Colours);
         var unknown = DiagramPalette.Create("Bold", 8);
         Assert.Equal(Palettes.Styles[0].Take(8), unknown.Colours);
         Assert.Equal("Unknown style 'Bold'; using Programme. Right-click Style for the list.", Assert.Single(unknown.Messages).Text);

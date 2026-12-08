@@ -96,8 +96,9 @@ public static class PaletteGenerator
     public static string[] Sequence(ColourPalette palette, int length, PaletteOrderMode mode = PaletteOrderMode.Stable)
     {
         ColourPalette.ValidateCount(length);
-        if (length <= palette.Colours.Length) return [.. palette.Colours.Take(length)];
         var builtIn = Palettes.All.Contains(palette) || Palettes.All.Any(p => palette.Name == p.Name + " reversed");
+        if (length <= palette.Colours.Length && (builtIn || palette.Colours.Distinct(StringComparer.Ordinal).Count() == palette.Colours.Length))
+            return [.. palette.Colours.Take(length)];
         var cache = builtIn ? BuiltInCache : CustomCache;
         var key = $"{mode}|{(mode == PaletteOrderMode.Spread ? length : ColourPalette.MaximumCount)}|{palette.Name}|{string.Join(",", palette.Colours)}";
         if (!cache.TryGetValue(key, out var sequence))
@@ -120,7 +121,7 @@ public static class PaletteGenerator
         PaletteOrderMode mode = PaletteOrderMode.Stable)
     {
         ColourPalette.ValidateCount(count);
-        var normal = seeds.Select(s => ColorRgba.Parse(s).WithAlpha(255)).Select(Hex).ToArray();
+        var normal = seeds.Select(s => ColorRgba.Parse(s).WithAlpha(255)).Select(Hex).Distinct(StringComparer.Ordinal).ToArray();
         if (count <= normal.Length) return normal[..count];
         var fixedSeeds = mode == PaletteOrderMode.Stable ? normal : normal.Take(Math.Min(2, normal.Length)).ToArray();
         var extraSeeds = mode == PaletteOrderMode.Stable ? [] : normal.Skip(fixedSeeds.Length).Distinct().ToArray();
@@ -164,6 +165,7 @@ public static class PaletteGenerator
 
     private static string Hex(ColorRgba c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
 
+    /// <summary>Farthest-point distance; intentionally blends .7·dE + .3·min(dE, w·dCvd) rather than pure min(dE, w·dCvd) as in make_palettes.py.</summary>
     private static double Score(Candidate c, Candidate s, double w)
     {
         var dE = OkColor.Distance(c.Lab, s.Lab);

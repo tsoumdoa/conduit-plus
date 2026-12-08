@@ -37,7 +37,7 @@ public static class ColourCategories
             messages.Add(new(ColourMessageLevel.Warning, $"{unlisted.Length} {(unlisted.Length == 1 ? "category is" : "categories are")} not in Order ({string.Join(", ", unlisted.Take(2).Select(s => $"'{s}'"))}); added after the listed ones."));
         rows.AddRange(extra);
         if (!ordered && assignMode == CategoryAssignMode.Alphabetical)
-            rows = [.. rows.Order(StringComparer.OrdinalIgnoreCase).ThenBy(s => s, StringComparer.Ordinal)];
+            rows = [.. rows.OrderBy(s => s, Comparer<string>.Create(CompareNatural))];
         if (rows.Remove("No data")) rows.Add("No data");
         if (rows.Count == 0) throw new ArgumentException("Connect Categories (or set Order).");
         var ordinary = rows.Count(s => s != "No data");
@@ -55,8 +55,13 @@ public static class ColourCategories
         else ordinaryColours = scheme.Take(ordinary);
         var colours = new string[rows.Count];
         for (int i = 0, next = 0; i < rows.Count; i++) colours[i] = rows[i] == "No data" ? Palettes.Missing : ordinaryColours[next++];
-        if (scheme.Kind == PaletteKind.Categorical && scheme.Name == "Custom" && ordinary > scheme.Colours.Length)
-            messages.Add(new(ColourMessageLevel.Remark, $"Custom palette has {scheme.Colours.Length} colours; {ordinary - scheme.Colours.Length} more generated to match."));
+        if (scheme.Kind == PaletteKind.Categorical && scheme.Name == "Custom")
+        {
+            var seeds = scheme.Colours.ToHashSet(StringComparer.Ordinal);
+            var generated = ordinaryColours.Count(c => !seeds.Contains(c));
+            if (generated > 0)
+                messages.Add(new(ColourMessageLevel.Remark, $"Custom palette has {scheme.Colours.Length} colours; {generated} more generated to match."));
+        }
         if (scheme.Kind == PaletteKind.Categorical && ordinary > 24 && ordinary <= ColourPalette.MaximumCount)
             messages.Add(new(ColourMessageLevel.Remark, $"{ordinary} categories: colours beyond 24 are harder to distinguish at a glance."));
         if (scheme.Kind != PaletteKind.Categorical && !ordered && assignMode != CategoryAssignMode.Alphabetical)
@@ -90,13 +95,13 @@ public static class ColourCategories
     }
 
     /// <summary>
-    /// Hashes each name (FNV-1a, 32-bit, UTF-8) into a fixed pool of palette colours, resolving collisions by
-    /// linear probing in (slot, name) order. A category keeps its colour when others are filtered out unless it
-    /// had probed past one of them; active categories never share a colour.
+    /// Hashes each name (FNV-1a, 32-bit, UTF-8) into a fixed 256-colour palette pool, resolving collisions by
+    /// linear probing in (slot, name) order. Because the pool size is fixed, filtering never resizes or reshuffles
+    /// unrelated slots; a surviving category keeps its colour unless it had probed past a removed category.
     /// </summary>
     private static string[] HashedColours(string[] names, ColourPalette scheme)
     {
-        var size = Math.Min(ColourPalette.MaximumCount, Math.Max(24, names.Length * 2));
+        const int size = ColourPalette.MaximumCount;
         var pool = scheme.Take(size);
         var used = new bool[size];
         var assigned = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -109,6 +114,41 @@ public static class ColourCategories
         }
         return names.Select(n => assigned[n]).ToArray();
     }
+
+    private static int CompareNatural(string a, string b)
+    {
+        int ia = 0, ib = 0, zeroTieBreak = 0;
+        while (ia < a.Length && ib < b.Length)
+        {
+            var ca = a[ia]; var cb = b[ib];
+            if (IsAsciiDigit(ca) && IsAsciiDigit(cb))
+            {
+                int endA = ia, endB = ib;
+                while (endA < a.Length && IsAsciiDigit(a[endA])) endA++;
+                while (endB < b.Length && IsAsciiDigit(b[endB])) endB++;
+                int nzA = ia, nzB = ib;
+                while (nzA < endA && a[nzA] == '0') nzA++;
+                while (nzB < endB && b[nzB] == '0') nzB++;
+                var lenCmp = (endA - nzA).CompareTo(endB - nzB);
+                if (lenCmp != 0) return lenCmp;
+                while (nzA < endA)
+                {
+                    var d = a[nzA++].CompareTo(b[nzB++]);
+                    if (d != 0) return d;
+                }
+                if (zeroTieBreak == 0) zeroTieBreak = (endA - ia).CompareTo(endB - ib);
+                ia = endA; ib = endB;
+                continue;
+            }
+            var fold = char.ToUpperInvariant(ca).CompareTo(char.ToUpperInvariant(cb));
+            if (fold != 0) return fold;
+            ia++; ib++;
+        }
+        if (ia < a.Length || ib < b.Length) return ia == a.Length ? -1 : 1;
+        return zeroTieBreak != 0 ? zeroTieBreak : StringComparer.Ordinal.Compare(a, b);
+    }
+
+    private static bool IsAsciiDigit(char c) => c is >= '0' and <= '9';
 
     /// <summary>FNV-1a 32-bit hash of the UTF-8 name: the same on every machine and run.</summary>
     public static uint Fnv1a(string text)

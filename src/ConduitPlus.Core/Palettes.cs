@@ -119,7 +119,7 @@ public static class Palettes
     }
 
     // GH colour-to-text casts use comma-separated RGB (or ARGB); hex is also useful from panels.
-    private static bool TryColour(string value, out string hex)
+    internal static bool TryColour(string value, out string hex)
     {
         hex = "";
         if (value.StartsWith('#'))

@@ -12,8 +12,14 @@ internal static class PaletteSwatches
     private const int CategoricalBlocks = 8;
     private static readonly ConcurrentDictionary<string, Bitmap?> Cache = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>A swatch for a named palette option (optionally " reversed"), or null when it has no palette.</summary>
-    public static Bitmap? For(InputOption option) => option.Value is { Length: > 0 } value ? Cache.GetOrAdd(value, Render) : null;
+    /// <summary>A swatch for a named palette option (optionally " reversed"), or null when it has no palette.
+    /// Cloned per menu item so host menu teardown never disposes the cached master.</summary>
+    public static Bitmap? For(InputOption option)
+    {
+        if (option.Value is not { Length: > 0 } value || Cache.GetOrAdd(value, Render) is not { } master) return null;
+        try { return (Bitmap)master.Clone(); }
+        catch (Exception e) when (e is ArgumentException or ExternalException or InvalidOperationException) { return null; }
+    }
 
     private static Bitmap? Render(string name)
     {
