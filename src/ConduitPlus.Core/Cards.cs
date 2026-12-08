@@ -62,13 +62,13 @@ public sealed record CardSpec
     public string[] SelectedKeys { get; init; } = [];
     public bool OwnerHasSelection { get; init; }
     private readonly int? _maxRows;
-    /// <summary>Table and Bar: rows shown at once; Bar also accepts zero for all rows.</summary>
-    public int MaxRows { get => _maxRows ?? (Kind == CardKind.Bar ? BarPresentation.DefaultVisibleRows : TableScroll.DefaultVisibleRows); init => _maxRows = value; }
+    /// <summary>Table, Bar and categorical Legend: rows shown at once; Bar and Legend also accept zero for all rows.</summary>
+    public int MaxRows { get => _maxRows ?? (Kind == CardKind.Bar ? BarPresentation.DefaultVisibleRows : Kind == CardKind.Legend ? LegendCardPainter.DefaultVisibleRows : TableScroll.DefaultVisibleRows); init => _maxRows = value; }
     [JsonIgnore]
-    public int RowLimit => Kind == CardKind.Bar && MaxRows == 0 ? int.MaxValue : MaxRows;
+    public int RowLimit => Kind is CardKind.Bar or CardKind.Legend && MaxRows == 0 ? int.MaxValue : MaxRows;
     /// <summary>Compact form chosen by the viewport layout. Presentation state, like ScrollOffset.</summary>
     public CardForm Form { get; init; } = CardForm.None;
-    /// <summary>Table and Bar: first visible row. View state owned by the overlay session, clamped when painted.</summary>
+    /// <summary>Table, Bar and categorical Legend: first visible row. View state owned by the overlay session, clamped when painted.</summary>
     public int ScrollOffset { get; init; }
     /// <summary>Table only: session-owned display sort; null preserves the incoming row order.</summary>
     public int? SortColumn { get; init; }
@@ -114,7 +114,9 @@ public sealed record CardSpec
                 throw new ArgumentException("Bin width must be positive and finite.");
         }
         if (Kind == CardKind.Line && Values.Length < 2) throw new ArgumentException("Line cards need at least two samples.");
-        if (Kind == CardKind.Bar && Colors.Length != 0 && (Colors.Length != Values.Length || Colors.Any(color => color is null || color.Length != 7 || color[0] != '#' || !color.Skip(1).All(Uri.IsHexDigit)))) throw new ArgumentException("Optional bar colors must match values and be #RRGGBB strings.");
+        if (Kind == CardKind.Bar && Colors.Length != 0 && (Colors.Length != 1 && Colors.Length != Values.Length || !Colors.All(IsHex))) throw new ArgumentException("Optional bar colours must be one colour or one per value, as #RRGGBB strings.");
+        if (Kind is CardKind.Line or CardKind.Metric && (Colors.Length > 1 || !Colors.All(IsHex))) throw new ArgumentException($"A {Kind.ToString().ToLowerInvariant()} card takes one #RRGGBB colour.");
+        if (Kind == CardKind.Table && Colors.Length != 0 && (Colors.Length != Rows.Length || Colors.Any(color => color is null || color.Length != 0 && !IsHex(color)))) throw new ArgumentException("Table colours must have one #RRGGBB (or empty) entry per row.");
         if (Kind == CardKind.Text && (Text is null || Keys.Length > 0)) throw new ArgumentException("Text cards require text and are not keyed.");
         if (Kind == CardKind.Legend)
         {
@@ -139,29 +141,42 @@ public sealed record CardSpec
         if (Kind == CardKind.Table) TablePresentation.ValidateDecimals(Decimals);
         GroupDefinition.Validate(this);
         if (Kind == CardKind.Bar) BarPresentation.Validate(this);
-        else if (MaxRows is < 1 or > 200) throw new ArgumentException("Visible rows must be 1–200.");
+        else if (Kind == CardKind.Legend ? MaxRows is < 0 or > 200 : MaxRows is < 1 or > 200)
+            throw new ArgumentException(Kind == CardKind.Legend ? "Visible rows must be 0–200." : "Visible rows must be 1–200.");
     }
+    private static bool IsHex(string? color) => color is { Length: 7 } && color[0] == '#' && color.Skip(1).All(Uri.IsHexDigit);
 }
 
-/// <summary>Scroll geometry for Table and Bar cards, shared by painting and hit testing.</summary>
+/// <summary>Scroll geometry for Table, Bar and categorical Legend cards, shared by painting and hit testing.</summary>
 public static class TableScroll
 {
     public const int DefaultVisibleRows = 8;
     public const double BarWidth = 6;
-    public static int Visible(CardSpec c) => Math.Min(Math.Min(c.Kind == CardKind.Bar ? c.Values.Length : c.Rows.Length, c.RowLimit), c.Form.VisibleRows ?? int.MaxValue);
-    public static int MaxOffset(CardSpec c) => Math.Max(0, (c.Kind == CardKind.Bar ? c.Values.Length : c.Rows.Length) - Visible(c));
+    public static bool IsScrollableKind(CardSpec c) => c.Kind is CardKind.Table or CardKind.Bar || (c.Kind == CardKind.Legend && !c.Min.HasValue);
+    /// <summary>Scrollable rows in the card's data, before any visible-row limit.</summary>
+    public static int RowCount(CardSpec c) => c.Kind switch
+    {
+        CardKind.Table => c.Rows.Length,
+        CardKind.Bar => c.Values.Length,
+        CardKind.Legend when !c.Min.HasValue => c.Colors.Length,
+        _ => 0
+    };
+    public static int Visible(CardSpec c) => Math.Min(Math.Min(RowCount(c), c.RowLimit), c.Form.VisibleRows ?? int.MaxValue);
+    public static int MaxOffset(CardSpec c) => Math.Max(0, RowCount(c) - Visible(c));
     public static int Offset(CardSpec c) => Math.Clamp(c.ScrollOffset, 0, MaxOffset(c));
-    public static bool CanScroll(CardSpec c) => c.Kind is (CardKind.Table or CardKind.Bar) && MaxOffset(c) > 0;
+    public static bool CanScroll(CardSpec c) => IsScrollableKind(c) && MaxOffset(c) > 0;
+    /// <summary>Painted card width: categorical legends fit their content rather than the authored width.</summary>
+    public static double CardWidth(CardSpec c, Theme t) => c.Kind == CardKind.Legend && !c.Min.HasValue ? CardMeasure.Measure(c, t).Width : c.Width;
 
     public static double FooterHeight(CardSpec c, Theme t) => CanScroll(c) ? t.RowHeight : 0;
     public static string? Footer(CardSpec c) => !CanScroll(c) ? null :
-        $"{Offset(c) + 1}–{Offset(c) + Visible(c)} of {(c.Kind == CardKind.Bar ? c.Values.Length : c.Rows.Length)}";
+        $"{Offset(c) + 1}–{Offset(c) + Visible(c)} of {RowCount(c)}";
     public static void Paint(ICanvas2D canvas, CardSpec c, Theme t)
     {
         if (Bar(c, t) is not { } bar) return;
         canvas.RoundedRect(bar.Track, BarWidth / 2, t.Track);
         canvas.RoundedRect(bar.Thumb, BarWidth / 2, t.Muted);
-        using var clip = canvas.Clip(new(t.Padding, bar.Track.Y + bar.Track.Height + 2, c.Width - 2 * t.Padding, t.RowHeight));
+        using var clip = canvas.Clip(new(t.Padding, bar.Track.Y + bar.Track.Height + 2, CardWidth(c, t) - 2 * t.Padding, t.RowHeight));
         canvas.Text(Footer(c)!, new(t.Padding, bar.Track.Y + bar.Track.Height + 4), t.FontSize - 1, t.Muted, t.Font);
     }
 
@@ -169,8 +184,13 @@ public static class TableScroll
     public static int Reveal(CardSpec c, string key)
     {
         var offset = Offset(c);
-        if (c.Kind is not (CardKind.Table or CardKind.Bar)) return offset;
-        var index = c.Kind == CardKind.Bar ? Array.FindIndex(BarPresentation.Order(c), i => c.Keys[i] == key) : Array.FindIndex(TableSort.Rows(c), r => r.Key == key);
+        if (!IsScrollableKind(c)) return offset;
+        var index = c.Kind switch
+        {
+            CardKind.Bar => Array.FindIndex(BarPresentation.Order(c), i => c.Keys[i] == key),
+            CardKind.Table => Array.FindIndex(TableSort.Rows(c), r => r.Key == key),
+            _ => Array.IndexOf(c.Keys, key)
+        };
         if (index < 0) return offset;
         return Math.Clamp(index < offset ? index : index >= offset + Visible(c) ? index - Visible(c) + 1 : offset, 0, MaxOffset(c));
     }
@@ -179,8 +199,8 @@ public static class TableScroll
     public static (Rect2 Track, Rect2 Thumb)? Bar(CardSpec c, Theme t)
     {
         if (!CanScroll(c)) return null;
-        var track = new Rect2(c.Width - t.Padding / 2 - BarWidth / 2, 36 + (c.Kind == CardKind.Table ? t.RowHeight : 0), BarWidth, Visible(c) * t.RowHeight);
-        var thumbHeight = Math.Max(16, track.Height * Visible(c) / (c.Kind == CardKind.Bar ? c.Values.Length : c.Rows.Length));
+        var track = new Rect2(CardWidth(c, t) - t.Padding / 2 - BarWidth / 2, 36 + (c.Kind == CardKind.Table ? t.RowHeight : 0), BarWidth, Visible(c) * t.RowHeight);
+        var thumbHeight = Math.Max(16, track.Height * Visible(c) / RowCount(c));
         var top = track.Y + (track.Height - thumbHeight) * Offset(c) / MaxOffset(c);
         return (track, new Rect2(track.X, top, BarWidth, thumbHeight));
     }

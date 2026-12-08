@@ -14,6 +14,7 @@ public static class CardPainter
         if (c.Kind == CardKind.Metric && c.Form.Compact)
         {
             foreach (var hit in CardMeasure.DataHits(c, t)) Highlight(canvas, c, t, hit);
+            MetricStrip(canvas, c, size);
             var value = NumericText.TrueMinus(c.Value ?? "—");
             var unitSize = canvas.MeasureText(c.Unit, t.FontSize, t.Font);
             var valueSize = canvas.MeasureText(value, 18, t.Font);
@@ -74,6 +75,7 @@ public static class CardPainter
         if (c.Kind == CardKind.Metric)
         {
             foreach (var hit in CardMeasure.DataHits(c, t)) Highlight(canvas, c, t, hit);
+            MetricStrip(canvas, c, size);
             var value = NumericText.TrueMinus(c.Value ?? "—");
             canvas.Text(value, new(t.Padding, 36), 28, t.Ink, t.Font);
             var measured = canvas.MeasureText(value, 28, t.Font);
@@ -131,7 +133,7 @@ public static class CardPainter
                         if (right > left || !within) canvas.Rect(new(left, y, right - left, 8), color);
                     }
                     var length = Math.Abs(v) / max * span;
-                    if (!within || c.Colors.Length > dataIndex)
+                    if (!within || BarPresentation.HasExplicitColour(c))
                         Segment(v < 0 ? origin - length : origin, length, BarPresentation.Color(c, t, dataIndex));
                     else
                     {
@@ -165,10 +167,20 @@ public static class CardPainter
             }
             var rows = TableSort.Rows(c);
             var offset = TableScroll.Offset(c);
+            var swatches = TablePresentation.RowColours(c);
             for (var row = 0; row < hits.Length; row++)
             {
                 var h = hits[row]; Highlight(canvas, c, t, h);
                 canvas.Line(new(h.X, h.Y), new(h.X + h.W, h.Y), t.Line);
+                if (swatches?.GetValueOrDefault(rows[offset + row]) is { Length: > 0 } colour)
+                {
+                    var swatch = new Rect2(t.Padding + 2, h.Y + (t.RowHeight - 8) / 2, 8, 8);
+                    var radius = t.Radius == 0 ? 0 : 2;
+                    canvas.RoundedRect(swatch, radius, colour);
+                    // Same inset 1px edge as legend swatches, so pale colours stay visible.
+                    canvas.Polyline(ThemePainter.Outline(new(swatch.X + .5, swatch.Y + .5, 7, 7), Math.Max(0, radius - .5)),
+                        ColorRgba.Parse(t.Ink).WithAlpha(0x29).ToHex());
+                }
                 for (var col = 0; col < c.Headers.Length; col++)
                     Cell(layout.Content.Cell(rows[offset + row], col), col, h.Y, t.Ink, right: columns[col].Numeric);
             }
@@ -186,6 +198,12 @@ public static class CardPainter
             }
         }
     }
+    /// <summary>A metric colour is a slim strip in the left margin, above any row highlight; it never moves the text.</summary>
+    private static void MetricStrip(ICanvas2D canvas, CardSpec c, Size2 size)
+    {
+        if (c.Colors.Length != 1) return;
+        canvas.RoundedRect(c.Form.Compact ? new(4, 6, 3, size.Height - 12) : new(4, 8, 3, size.Height - 16), 1.5, c.Colors[0]);
+    }
     internal static void Highlight(ICanvas2D canvas, CardSpec c, Theme t, HitRegion h)
     {
         c.GroupStates.TryGetValue(h.Key, out var group);
@@ -201,7 +219,7 @@ public static class CardPainter
             var fillLeft = metric && !c.Form.Compact ? left : h.X;
             canvas.Rect(new(fillLeft, h.Y, h.W + h.X - fillLeft, h.H), selected ? t.Highlight : t.Track);
         }
-        if (selected) canvas.Rect(new(left, h.Y, 3, h.H), t.Accent);
+        if (selected && !(metric && c.Colors.Length == 1)) canvas.Rect(new(left, h.Y, 3, h.H), t.Accent);
         if (c.Kind != CardKind.Metric && group is { IsPartiallySelected: true })
             canvas.Rect(new(left, h.Y + h.H / 4, 3, h.H / 2), t.Accent);
         if (hovered && c.Kind != CardKind.Metric) Outline(canvas, h, t.Accent);

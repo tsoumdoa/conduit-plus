@@ -8,6 +8,7 @@ namespace ConduitPlus.Grasshopper;
 
 public sealed class DistributionComponent() : CardComponent("Distribution", "Distribution", "Show values as stacked dots or a histogram")
 {
+    private const string ColoursDescription = "One colour per value; overrides Scale fills. Alpha is ignored";
     private DistributionMode _mode;
     private bool _quartiles = true;
     private bool _thresholdLines = true;
@@ -23,7 +24,7 @@ public sealed class DistributionComponent() : CardComponent("Distribution", "Dis
         p.AddTextParameter("Unit", "U", "Value unit", GH_ParamAccess.item, "");
         p.AddParameter(new Param_TextOption(), "Slot", "S", "Right-click to choose a position", GH_ParamAccess.item);
         p.AddGenericParameter("Scale", "Sc", "Legend output from Colour Scale", GH_ParamAccess.item);
-        p.AddColourParameter("Colors", "C", "One colour per value; overrides Scale fills", GH_ParamAccess.list);
+        p.AddColourParameter("Colours", "C", ColoursDescription, GH_ParamAccess.list);
         p.AddNumberParameter("Thresholds", "Th", "Threshold values", GH_ParamAccess.list);
         p.AddColourParameter("Threshold colours", "TC", "One colour or one per threshold", GH_ParamAccess.list);
         p.AddParameter(new Param_TextOption { Options = [new("Above", "Above"), new("Below", "Below")] },
@@ -129,6 +130,9 @@ public sealed class DistributionComponent() : CardComponent("Distribution", "Dis
         _mode = reader.ItemExists("DistributionMode") && reader.GetInt32("DistributionMode") == 1 ? DistributionMode.Histogram : DistributionMode.Dots;
         _quartiles = !reader.ItemExists("Quartiles") || reader.GetBoolean("Quartiles");
         _thresholdLines = !reader.ItemExists("ThresholdLines") || reader.GetBoolean("ThresholdLines");
-        return base.Read(reader);
+        var result = base.Read(reader);
+        Params.Input[7].Name = "Colours";
+        Params.Input[7].Description = ColoursDescription;
+        return result;
     }
 }

@@ -54,6 +54,19 @@ public static partial class TablePresentation
     }
 
     public static TableColumn[] Columns(CardSpec c, Theme t) => Layout(c, t).Columns;
+    /// <summary>Left gutter reserved for row swatches when a table has Colours.</summary>
+    public const double SwatchGutter = 16;
+    private static bool HasSwatches(CardSpec c) => c.Colors.Any(s => s.Length > 0);
+
+    /// <summary>Row → swatch colour ("" for none); null when the table has no visible swatches. Keyed by row identity,
+    /// not cell text: sorting reorders the same TableRow objects, so each keeps its colour even with duplicate cells.</summary>
+    public static IReadOnlyDictionary<TableRow, string>? RowColours(CardSpec c)
+    {
+        if (!HasSwatches(c) || c.Colors.Length != c.Rows.Length) return null;
+        var map = new Dictionary<TableRow, string>(c.Rows.Length, ReferenceEqualityComparer.Instance);
+        for (var i = 0; i < c.Rows.Length; i++) map[c.Rows[i]] = c.Colors[i];
+        return map;
+    }
 
     internal static TableLayout Layout(CardSpec c, Theme t)
     {
@@ -63,7 +76,7 @@ public static partial class TablePresentation
         {
             var key = new ContentKey(c.Decimals, t.Font, t.FontSize, TextMetrics.Measurer);
             if (!cache.Entries.TryGetValue(key, out var content)) cache.Entries.Add(key, content = new(c, t, key.Measure));
-            return content.Layout(c.Width, t.Padding, t.RowHeight);
+            return content.Layout(c.Width, t.Padding, t.RowHeight, HasSwatches(c));
         }
     }
 
@@ -76,7 +89,7 @@ public static partial class TablePresentation
         private readonly Dictionary<TableRow, string[]> cells = new(ReferenceEqualityComparer.Instance);
         private readonly Dictionary<string, double> measured = new(StringComparer.Ordinal);
         private readonly Dictionary<(string Text, double Width), FittedCell> fitted = [];
-        private readonly Dictionary<(double Width, double Padding, double RowHeight), TableLayout> layouts = [];
+        private readonly Dictionary<(double Width, double Padding, double RowHeight, bool HasSwatches), TableLayout> layouts = [];
         private readonly Func<string, double> measure;
 
         public Content(CardSpec c, Theme t, Func<string, double, string, Size2> measurer)
@@ -133,11 +146,12 @@ public static partial class TablePresentation
             return width;
         }
 
-        public TableLayout Layout(double width, double padding, double rowHeight)
+        public TableLayout Layout(double width, double padding, double rowHeight, bool hasSwatches)
         {
-            var key = (width, padding, rowHeight);
+            var key = (width, padding, rowHeight, hasSwatches);
             if (layouts.TryGetValue(key, out var layout)) return layout;
-            var available = width - 2 * padding;
+            var gutter = hasSwatches ? SwatchGutter : 0;
+            var available = width - 2 * padding - gutter;
             var headerWidths = headers.Select(h => Measure(h) + 12).ToArray();
             var headerTotal = headerWidths.Sum();
             var minimum = headerTotal <= available ? headerWidths : headerWidths.Select(w => w * available / headerTotal).ToArray();
@@ -147,7 +161,7 @@ public static partial class TablePresentation
             var widths = total <= available
                 ? desired.Select(w => w + (available - total) * w / total)
                 : desired.Select((w, i) => minimum[i] + (flexible == 0 ? 0 : remaining * Math.Max(0, w - minimum[i]) / flexible));
-            var x = padding;
+            var x = padding + gutter;
             var columns = widths.Select((w, i) =>
             {
                 var column = new TableColumn(x, w, numeric[i]);

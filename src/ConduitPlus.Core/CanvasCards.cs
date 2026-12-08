@@ -177,10 +177,10 @@ public sealed class CanvasCardState(string surface = "canvas", bool retainSlots 
             if (!_views.TryGetValue(source.Id, out var view)) _views.Add(source.Id, view = new());
             if (source.Kind != CardKind.Table || view.Column < 0 || view.Column >= source.Headers.Length)
             { view.Column = null; view.Descending = false; }
-            view.Offset = source.Kind is CardKind.Table or CardKind.Bar ? Math.Clamp(view.Offset, 0, TableScroll.MaxOffset(source)) : 0;
+            view.Offset = TableScroll.IsScrollableKind(source) ? Math.Clamp(view.Offset, 0, TableScroll.MaxOffset(source)) : 0;
             if (view.Default != source.Distribution?.Default) { view.Default = source.Distribution?.Default; view.Choice = null; }
             var spec = projected[i] with { ScrollOffset = view.Offset, SortColumn = view.Column, SortDescending = view.Descending, DistributionChoice = view.Choice, HoverKey = view.Hover ?? projected[i].HoverKey, WiredSlot = retainSlots ? source.WiredSlot : null };
-            if (spec.Kind is (CardKind.Table or CardKind.Bar) && BrushPresentation.FirstNewRow(spec, _selectedMembers, Current.SelectedMemberKeys) is { } added)
+            if (TableScroll.IsScrollableKind(spec) && BrushPresentation.FirstNewRow(spec, _selectedMembers, Current.SelectedMemberKeys) is { } added)
             { view.Offset = TableScroll.Reveal(spec, added); spec = spec with { ScrollOffset = view.Offset }; }
             projected[i] = spec;
         }
