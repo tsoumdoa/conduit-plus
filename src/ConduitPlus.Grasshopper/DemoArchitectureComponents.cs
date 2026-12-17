@@ -9,7 +9,8 @@ using Rhino.Geometry;
 
 namespace ConduitPlus.Grasshopper;
 
-public abstract class DemoArchitectureComponent(string name, string nickname, string description) : GH_Component(name, nickname, description, "Conduit+", "Examples")
+public abstract class DemoArchitectureComponent(string name, string nickname, string description)
+    : ConduitComponent(name, nickname, description, "Conduit+", "Examples")
 {
     private (Brep Geometry, int Color)[] _preview = [];
     private readonly global::Rhino.Display.DisplayMaterial[] _materials = DemoArchitectureRows.TypeColors.Select(c => new global::Rhino.Display.DisplayMaterial(c, .12)).ToArray();
@@ -45,15 +46,15 @@ public sealed class DemoRoomsComponent : DemoArchitectureComponent
         p.AddTextParameter("Names", "N", "Room names", GH_ParamAccess.list);
         p.AddNumberParameter("Area delta", "D", "Area minus required minimum, m²", GH_ParamAccess.list);
         p.AddTextParameter("Rows", "R", "Name, Type, Area m², Required m², Delta m², Status", GH_ParamAccess.tree);
-        p.AddNumberParameter("GIA", "GIA", "Schematic gross internal area, including circulation, omitting walls, m²", GH_ParamAccess.item);
+        p.AddNumberParameter("GIA", "I", "Schematic gross internal area, including circulation, omitting walls, m²", GH_ParamAccess.item);
         p.AddNumberParameter("Net to gross", "NG", "Non-circulation area / GIA, percent", GH_ParamAccess.item);
         p.AddNumberParameter("Circulation", "C", "Circulation / GIA, percent", GH_ParamAccess.item);
         p.AddIntegerParameter("Failing rooms", "F", "Count below illustrative minimum", GH_ParamAccess.item);
-        p.AddColourParameter(StatusColoursName, "SC", "Bad for negative deltas, Good otherwise", GH_ParamAccess.list);
+        p.AddColourParameter(StatusColoursName, "S", "Bad for negative deltas, Good otherwise", GH_ParamAccess.list);
         p.AddTextParameter("Types", "T", "Distinct room types for Legend", GH_ParamAccess.list);
         p.AddColourParameter(TypeColoursName, "TC", TypeColoursDescription, GH_ParamAccess.list);
         p.AddNumberParameter("Areas", "A", "Area per room, m²", GH_ParamAccess.list);
-        p.AddNumberParameter("Required areas", "RA", "Illustrative minimum per room type, m²", GH_ParamAccess.list);
+        p.AddNumberParameter("Required areas", "M", "Illustrative minimum per room type, m²", GH_ParamAccess.list);
         p.AddTextParameter("Room types", "RT", "Type per room", GH_ParamAccess.list);
         p.AddTextParameter("Type keys", "TK", "Stable group keys in Types order", GH_ParamAccess.list);
         p.AddTextParameter("Type members", "TM", "One member-key branch per room type", GH_ParamAccess.tree);
@@ -109,22 +110,22 @@ public sealed class DemoMassingComponent : DemoArchitectureComponent
         p.AddTextParameter("Keys", "K", "Stable block keys", GH_ParamAccess.list);
         p.AddNumberParameter("Height ratios", "H", "Height / 30 m limit; >1 fails", GH_ParamAccess.list);
         p.AddTextParameter("Rows", "R", "Block, Use, Floors, Height m, Limit m, GFA m²", GH_ParamAccess.tree);
-        p.AddNumberParameter("GFA", "GFA", "Total gross floor area, m²", GH_ParamAccess.item);
+        p.AddNumberParameter("GFA", "G", "Total gross floor area, m²", GH_ParamAccess.item);
         p.AddNumberParameter("Allowed GFA", "A", "Site area × allowed FAR, m²", GH_ParamAccess.item);
-        p.AddNumberParameter("FAR", "FAR", "GFA / 8000 m² site; allowed FAR 2.0", GH_ParamAccess.item);
+        p.AddNumberParameter("FAR", "FR", "GFA / 8000 m² site; allowed FAR 2.0", GH_ParamAccess.item);
         p.AddTextParameter("Uses", "U", "Distinct uses", GH_ParamAccess.list);
         p.AddNumberParameter("GFA by use", "GU", "Whole floorplate GFA by use, m²", GH_ParamAccess.list);
-        p.AddColourParameter(UseColoursName, "UC", UseColoursDescription, GH_ParamAccess.list);
+        p.AddColourParameter(UseColoursName, "C", UseColoursDescription, GH_ParamAccess.list);
         p.AddCurveParameter("Site", "S", "100 × 80 m site boundary; unlinked", GH_ParamAccess.item);
         p.AddIntegerParameter("Height failures", "HF", "Blocks exceeding 30 m", GH_ParamAccess.item);
         p.AddIntegerParameter("Floors", "F", "Floor count per block", GH_ParamAccess.list);
         p.AddNumberParameter("Heights", "HM", "Height per block, m", GH_ParamAccess.list);
-        p.AddNumberParameter("Height limits", "HL", "Illustrative height limit per block, m", GH_ParamAccess.list);
+        p.AddNumberParameter("Height limits", "L", "Illustrative height limit per block, m", GH_ParamAccess.list);
         p.AddNumberParameter("Block GFA", "BG", "GFA per block, m²", GH_ParamAccess.list);
         p.AddTextParameter("Block uses", "BU", "Use per block", GH_ParamAccess.list);
         p.AddTextParameter("Use keys", "UK", "Stable group keys in Uses order", GH_ParamAccess.list);
-        p.AddTextParameter("Use members", "UM", "One member-key branch per use", GH_ParamAccess.tree);
-        p.AddTextParameter("Height failure members", "HF", "Exactly one branch of blocks above the height limit", GH_ParamAccess.tree);
+        p.AddTextParameter("Use members", "M", "One member-key branch per use", GH_ParamAccess.tree);
+        p.AddTextParameter("Height failure members", "FM", "Exactly one branch of blocks above the height limit", GH_ParamAccess.tree);
     }
     protected override void BeforeSolveInstance() => Preview([], []);
     protected override void SolveInstance(IGH_DataAccess da)

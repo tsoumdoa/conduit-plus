@@ -6,7 +6,8 @@ using System.Windows.Forms;
 
 namespace ConduitPlus.Grasshopper;
 
-public sealed class DistributionComponent() : CardComponent("Distribution", "Distribution", "Show values as stacked dots or a histogram")
+public sealed class DistributionComponent() : CardComponent("Distribution", "Distribution", "Show values as stacked dots or a histogram",
+    "Slot", "Scale", "Colours", "Thresholds", "Threshold colours", "Threshold sides", "Bin width")
 {
     private const string ColoursDescription = "One colour per value; overrides Scale fills. Alpha is ignored";
     private DistributionMode _mode;
@@ -23,14 +24,14 @@ public sealed class DistributionComponent() : CardComponent("Distribution", "Dis
         p.AddTextParameter("Title", "T", "Card title", GH_ParamAccess.item, "Distribution");
         p.AddTextParameter("Unit", "U", "Value unit", GH_ParamAccess.item, "");
         p.AddParameter(new Param_TextOption(), "Slot", "S", "Right-click to choose a position", GH_ParamAccess.item);
-        p.AddGenericParameter("Scale", "Sc", "Legend output from Colour Scale", GH_ParamAccess.item);
+        p.AddGenericParameter("Scale", "R", "Legend output from Colour Scale", GH_ParamAccess.item);
         p.AddColourParameter("Colours", "C", ColoursDescription, GH_ParamAccess.list);
-        p.AddNumberParameter("Thresholds", "Th", "Threshold values", GH_ParamAccess.list);
-        p.AddColourParameter("Threshold colours", "TC", "One colour or one per threshold", GH_ParamAccess.list);
+        p.AddNumberParameter("Thresholds", "H", "Threshold values", GH_ParamAccess.list);
+        p.AddColourParameter("Threshold colours", "F", "One colour or one per threshold", GH_ParamAccess.list);
         p.AddParameter(new Param_TextOption { Options = [new("Above", "Above"), new("Below", "Below")] },
-            "Threshold sides", "TS", "Above (≥) or Below (≤)", GH_ParamAccess.list);
+            "Threshold sides", "D", "Above (≥) or Below (≤)", GH_ParamAccess.list);
         p.AddParameter(new Param_TextOption { Options = [new("Dots", "Dots"), new("Histogram", "Histogram")] },
-            "Show as", "As", "Dots or Histogram", GH_ParamAccess.item);
+            "Show as", "A", "Dots or Histogram", GH_ParamAccess.item);
         p.AddNumberParameter("Bin width", "W", "Positive width; unset uses Auto", GH_ParamAccess.item);
         for (var i = 0; i < 13; i++) p[i].Optional = true;
     }

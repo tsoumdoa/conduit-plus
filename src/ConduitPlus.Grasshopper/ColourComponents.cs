@@ -9,8 +9,8 @@ using Grasshopper.Kernel.Types;
 namespace ConduitPlus.Grasshopper;
 
 /// <summary>Host conversion only: all mapping, validation and card construction live in Core.</summary>
-public abstract class ColourComponent(string name, string nickname, string description)
-    : GH_Component(name, nickname, description, "Conduit+", "Colour")
+public abstract class ColourComponent(string name, string nickname, string description, params string[] hiddenInputs)
+    : ConduitComponent(name, nickname, description, "Conduit+", "Colour", hiddenInputs)
 {
     protected const string CategoriesPaletteDescription = "Right-click to choose (default Programme), or set 2–256 of your own colours; more are generated to match if there are more categories";
     protected const string ScalePaletteDescription = "Right-click to choose (default Teal), or set 2–256 colours as evenly spaced stops; append ' reversed' to a name";
@@ -165,25 +165,26 @@ public sealed class ColourScaleComponent : ColourComponent
         AddScope("Shared across tree", ColourScaleScope.Shared);
     }
 
-    public ColourScaleComponent() : base("Colour Scale", "ColScale", "Numbers to model colours and a matching gradient Legend") { }
+    public ColourScaleComponent() : base("Colour Scale", "ColScale", "Numbers to model colours and a matching gradient Legend",
+        "Unit", "Slot", "Below", "Above", "Thresholds", "Threshold colours", "Threshold sides") { }
     public override Guid ComponentGuid => new("a7447cd8-1554-460c-b806-bc6f3caeee57");
     protected override ComponentIcon IconKind => ComponentIcon.ColourScale;
     protected override void RegisterInputParams(GH_InputParamManager p)
     {
         p.AddNumberParameter("Values", "V", ValuesDescription, GH_ParamAccess.tree); p[0].Optional = true;
         PaletteInput(p, false);
-        p.AddNumberParameter("Min", "Mn", MinDescription, GH_ParamAccess.tree); p[2].Optional = true;
-        p.AddNumberParameter("Max", "Mx", MaxDescription, GH_ParamAccess.tree); p[3].Optional = true;
-        p.AddNumberParameter("Mid", "Md", MidDescription, GH_ParamAccess.tree); p[4].Optional = true;
+        p.AddNumberParameter("Min", "I", MinDescription, GH_ParamAccess.tree); p[2].Optional = true;
+        p.AddNumberParameter("Max", "X", MaxDescription, GH_ParamAccess.tree); p[3].Optional = true;
+        p.AddNumberParameter("Mid", "M", MidDescription, GH_ParamAccess.tree); p[4].Optional = true;
         p.AddTextParameter("Unit", "U", "Legend unit; one, or one per branch", GH_ParamAccess.tree, ""); p[5].Optional = true;
         p.AddTextParameter("Title", "T", "Legend title; one (suffixed with each branch path when per branch), or one per branch", GH_ParamAccess.tree, "Legend"); p[6].Optional = true;
         p.AddParameter(new Param_TextOption(), "Slot", "S", "Right-click to choose a position; one, or one per branch", GH_ParamAccess.tree); p[7].Optional = true;
-        p.AddColourParameter("Below", "Bl", "Colour for values below Min; unset uses the first colour. One, or one per branch", GH_ParamAccess.tree); p[8].Optional = true;
-        p.AddColourParameter("Above", "Ab", "Colour for values above Max; unset uses the last colour. One, or one per branch", GH_ParamAccess.tree); p[9].Optional = true;
-        p.AddNumberParameter("Thresholds", "Th", "Threshold values; one list for all branches, or one branch per Values branch", GH_ParamAccess.tree);
-        p.AddColourParameter("Threshold colours", "TC", "One colour or one per threshold", GH_ParamAccess.tree);
+        p.AddColourParameter("Below", "B", "Colour for values below Min; unset uses the first colour. One, or one per branch", GH_ParamAccess.tree); p[8].Optional = true;
+        p.AddColourParameter("Above", "A", "Colour for values above Max; unset uses the last colour. One, or one per branch", GH_ParamAccess.tree); p[9].Optional = true;
+        p.AddNumberParameter("Thresholds", "H", "Threshold values; one list for all branches, or one branch per Values branch", GH_ParamAccess.tree);
+        p.AddColourParameter("Threshold colours", "F", "One colour or one per threshold", GH_ParamAccess.tree);
         p.AddParameter(new Param_TextOption { Options = [new("Above", "Above"), new("Below", "Below")] },
-            "Threshold sides", "TS", "Above (≥) or Below (≤); defaults to Above", GH_ParamAccess.tree);
+            "Threshold sides", "D", "Above (≥) or Below (≤); defaults to Above", GH_ParamAccess.tree);
         for (var i = 10; i <= 12; i++) p[i].Optional = true;
     }
     protected override void RegisterOutputParams(GH_OutputParamManager p)
@@ -264,12 +265,13 @@ public sealed class ColourCategoriesComponent : ColourComponent
     private const string CategoryColoursDescription = "One colour per category; to Bar Colours";
     private bool _showCounts = true;
     private CategoryAssignMode _assignMode = CategoryAssignMode.FirstAppearance;
-    public ColourCategoriesComponent() : base("Colour Categories", "ColCat", "Categories to model colours, a Legend and grouped Bar inputs; wire Order to pin colours") { }
+    public ColourCategoriesComponent() : base("Colour Categories", "ColCat", "Categories to model colours, a Legend and grouped Bar inputs; wire Order to pin colours",
+        "Order", "Slot") { }
     public override Guid ComponentGuid => new("278d5e5a-301f-4c97-b21a-7bea73731c19");
     protected override ComponentIcon IconKind => ComponentIcon.ColourCategories;
     protected override void RegisterInputParams(GH_InputParamManager p)
     {
-        p.AddTextParameter("Categories", "Ca", "One category per item; blank is No data", GH_ParamAccess.tree); p[0].Optional = true;
+        p.AddTextParameter("Categories", "C", "One category per item; blank is No data", GH_ParamAccess.tree); p[0].Optional = true;
         p.AddTextParameter("Keys", "K", "Optional member key per item in path order, as on Link; enables legend selection", GH_ParamAccess.tree); p[1].Optional = true;
         PaletteInput(p, true);
         p.AddTextParameter("Order", "O", "All categories in legend order; absent categories keep their slots and empty groups", GH_ParamAccess.tree); p[3].Optional = true;
@@ -280,9 +282,9 @@ public sealed class ColourCategoriesComponent : ColourComponent
     {
         p.AddColourParameter("Colours", "C", "One colour per item; same tree as Categories", GH_ParamAccess.tree);
         p.AddGenericParameter("Legend", "L", "Categorical Legend for Overlay or Canvas Card", GH_ParamAccess.item);
-        p.AddTextParameter("Categories", "Ca", "Distinct categories in legend order; to Bar Labels", GH_ParamAccess.list);
-        p.AddColourParameter("Category colours", "CC", CategoryColoursDescription, GH_ParamAccess.list);
-        p.AddTextParameter("Group keys", "GK", "Selection keys for each category row (generated, unique to this component); to Bar Keys. Empty without Keys", GH_ParamAccess.list);
+        p.AddTextParameter("Categories", "A", "Distinct categories in legend order; to Bar Labels", GH_ParamAccess.list);
+        p.AddColourParameter("Category colours", "F", CategoryColoursDescription, GH_ParamAccess.list);
+        p.AddTextParameter("Group keys", "K", "Selection keys for each category row (generated, unique to this component); to Bar Keys. Empty without Keys", GH_ParamAccess.list);
         p.AddTextParameter("Members", "M", "One branch per category, including empty branches; to Bar Members. Empty without Keys", GH_ParamAccess.tree);
     }
     public override bool Write(GH_IWriter writer)
@@ -356,7 +358,7 @@ public sealed class ColourPaletteComponent : ColourComponent
     private const string ShiftDescription = "Start further along the style (Shift + Count up to 256); negative or longer shifts wrap";
     private const string ColoursDescription = "N distinct colours; with Order Stable prefix, the first N stay the same when Count grows";
     private PaletteOrderMode _orderMode = PaletteOrderMode.Stable;
-    public ColourPaletteComponent() : base("Colour Palette", "ColPal", "Distinct diagram colours that never repeat; by default, growing Count keeps the first colours") { }
+    public ColourPaletteComponent() : base("Colour Palette", "ColPal", "Distinct diagram colours that never repeat; by default, growing Count keeps the first colours", "Shift") { }
     public override Guid ComponentGuid => new("907c17a3-fdf5-4d8b-9ab6-10400ae88ed2");
     protected override ComponentIcon IconKind => ComponentIcon.ColourPalette;
     public override IEnumerable<string> Keywords => ["color", "palette", "swatch", "diagram", "scheme"];
@@ -368,7 +370,7 @@ public sealed class ColourPaletteComponent : ColourComponent
         p.AddParameter(style, "Style", "S", StyleDescription, GH_ParamAccess.tree);
         style.PersistentData.Append(new GH_String("Programme")); p[0].Optional = true;
         p.AddIntegerParameter("Count", "N", CountDescription, GH_ParamAccess.item, 8);
-        p.AddIntegerParameter("Shift", "Sh", ShiftDescription, GH_ParamAccess.item, 0); p[2].Optional = true;
+        p.AddIntegerParameter("Shift", "H", ShiftDescription, GH_ParamAccess.item, 0); p[2].Optional = true;
     }
     protected override void RegisterOutputParams(GH_OutputParamManager p)
     {

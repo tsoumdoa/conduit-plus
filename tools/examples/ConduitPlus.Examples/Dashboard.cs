@@ -39,6 +39,12 @@ internal static class Dashboard
                 args.Contains("--exports"), args.Contains("--title-pdf"));
             return;
         }
+        if (args.Contains("--component-input-checks"))
+        {
+            GH_Document.EnableSolutions = true;
+            ComponentInputChecks.Run(Environment.GetEnvironmentVariable("CONDUITPLUS_RESULTS") ?? throw new InvalidOperationException("Set CONDUITPLUS_RESULTS."));
+            return;
+        }
         TableHostChecks.Run();
         BarHostChecks.Run();
         if (args.Contains("--canvas-stack-checks"))
@@ -63,17 +69,19 @@ internal static class Dashboard
             var frozenPath = Path.Combine(root.FullName, "tools", "examples", "fixtures", "structural-dashboard.gh");
             Require(frozen.ReadFromFile(frozenPath) && frozen.ExtractObject(legacy, "Definition"), "Cannot read frozen fixture.");
             DisplayLifecycleChecks.ArchiveClean(frozen, frozenPath);
+            CheckDashboardAliases(legacy);
             CheckLegacyBar(legacy);
             var oldOverlay = legacy.Objects.OfType<ConduitPlus.Grasshopper.OverlayComponent>().Single();
-            Require(oldOverlay.Params.Input.Count == 7 && oldOverlay.Params.Input[6].Optional && oldOverlay.Params.Input[4] is ConduitPlus.Grasshopper.Param_TextOption { HasValue: false } && oldOverlay.Params.Input[5] is Param_Number { PersistentData.DataCount: 0 }, "Legacy View and Size must be appended and unset.");
-            Require(oldOverlay.Params.Input[0].SourceCount > 0, "Legacy card wires lost.");
-            var clean = new GH_Archive().CreateTopLevelNode("Overlay"); oldOverlay.Write(clean);
-            Require(!((GH_IReader)clean).ItemExists("ConduitPlus.Layout"), "Legacy layout must be ignored.");
+            CheckLegacyOverlay(oldOverlay);
             var saved = new GH_Archive(); Require(saved.AppendObject(legacy, "Definition"), "Cannot save legacy fixture.");
             using var reopened = new GH_Document(); Require(saved.ExtractObject(reopened, "Definition"), "Cannot reopen legacy fixture.");
             DisplayLifecycleChecks.ArchiveClean(saved, "legacy roundtrip");
+            CheckDashboardAliases(reopened);
             CheckLegacyBar(reopened);
-            Console.WriteLine("Frozen fixture: clean archive and roundtrip, Overlay seven inputs with unset View/Size and card wires passed; legacy Bar title, Threshold 1, M01… keys and eleven inputs with the new 12-row default passed before/after resave.");
+            var reopenedOverlay = reopened.Objects.OfType<ConduitPlus.Grasshopper.OverlayComponent>().Single();
+            CheckLegacyOverlay(reopenedOverlay);
+            Require(OverlaySources(reopenedOverlay).SequenceEqual(OverlaySources(oldOverlay)), "Frozen Overlay wires changed after resave.");
+            Console.WriteLine("Frozen fixture passed before and after resave. Stock aliases, Overlay wires, theme and unset inputs, and Bar title, Threshold 1, M01… keys and 12-row default were preserved.");
         }
         Console.WriteLine("Constructing definition.");
         if (!args.Contains("--verify-only")) Build(path);
@@ -81,6 +89,7 @@ internal static class Dashboard
         var archive = new GH_Archive();
         Require(archive.ReadFromFile(path) && archive.ExtractObject(definition, "Definition"), "Cannot reopen definition.");
         DisplayLifecycleChecks.ArchiveClean(archive, path);
+        CheckDashboardAliases(definition);
         Instances.DocumentServer.AddDocument(definition); definition.Enabled = true; GH_Document.EnableSolutions = true;
         try
         {
@@ -125,15 +134,56 @@ internal static class Dashboard
         }
         finally { Instances.DocumentServer.RemoveDocument(definition); }
     }
+    private static void CheckDashboardAliases(GH_Document definition)
+    {
+        var bar = definition.Objects.OfType<ConduitPlus.Grasshopper.BarComponent>().Single();
+        var table = definition.Objects.OfType<ConduitPlus.Grasshopper.TableComponent>().Single();
+        var line = definition.Objects.OfType<ConduitPlus.Grasshopper.LineComponent>().Single();
+        var legend = definition.Objects.OfType<ConduitPlus.Grasshopper.LegendComponent>().Single();
+        var overlay = definition.Objects.OfType<ConduitPlus.Grasshopper.OverlayComponent>().Single();
+        var truss = definition.Objects.OfType<ConduitPlus.Grasshopper.DemoTrussComponent>().Single();
+        Require(bar.Params.Input[4] is { Name: "Threshold", NickName: "H" } &&
+            bar.Params.Input[6] is { Name: "Colours", NickName: "C" } &&
+            bar.Params.Input[8] is { Name: "Good when", NickName: "G" } &&
+            bar.Params.Input[11] is { Name: "Scale", NickName: "R" } &&
+            table.Params.Input[7] is { Name: "Columns", NickName: "O" } &&
+            line.Params.Input[4] is { Name: "Threshold", NickName: "H" } &&
+            legend.Params.Input[0] is { Name: "Colours", NickName: "C" } &&
+            legend.Params.Input[2] is { Name: "Min", NickName: "I" } &&
+            legend.Params.Input[3] is { Name: "Max", NickName: "X" } &&
+            overlay.Params.Input[6] is { Name: "Labels", NickName: "B" } &&
+            truss.Params.Output[7] is { Name: "Max utilisation", NickName: "X" } &&
+            truss.Params.Output[10] is { Name: "Stations", NickName: "S" },
+            "Structural dashboard port names or stock aliases changed.");
+    }
+    private static void CheckLegacyOverlay(ConduitPlus.Grasshopper.OverlayComponent overlay)
+    {
+        Require(overlay.Params.Input.Count == 7 &&
+            overlay.Params.Input[4] is ConduitPlus.Grasshopper.Param_TextOption { Name: "View", NickName: "V", Optional: true, HasValue: false } &&
+            overlay.Params.Input[5] is ConduitPlus.Grasshopper.Param_SizeOption { Name: "Size", NickName: "Z", Optional: true, HasValue: false } &&
+            overlay.Params.Input[6] is Param_GenericObject { Name: "Labels", NickName: "B", Access: GH_ParamAccess.tree, Optional: true, SourceCount: 0 },
+            "Legacy View, Size and Labels must be appended and unset.");
+        Require(overlay.Params.Input[0].SourceCount > 0 && overlay.Params.Input[1].SourceCount > 0, "Legacy card or Link wires lost.");
+        var chunk = new GH_Archive().CreateTopLevelNode("Overlay");
+        overlay.Write(chunk);
+        var reader = (GH_IReader)chunk;
+        Require(!reader.ItemExists("ConduitPlus.Layout"), "Legacy layout must be ignored.");
+        Require(reader.GetString("ConduitPlus.Theme") == "Auto", "Legacy Overlay theme changed.");
+    }
+    private static IEnumerable<(int Input, Guid Source)> OverlaySources(GH_Component overlay) =>
+        overlay.Params.Input.SelectMany((input, index) => input.Sources.Select(source => (index, source.InstanceGuid)));
     private static void CheckLegacyBar(GH_Document definition)
     {
         definition.Enabled = true;
         definition.NewSolution(false);
         var bar = definition.Objects.OfType<ConduitPlus.Grasshopper.BarComponent>().Single();
-        Require(bar.Params.Input.Count == 11 && bar.Params.Input[8] is ConduitPlus.Grasshopper.Param_TextOption { HasValue: false } &&
-            bar.Params.Input[9] is ConduitPlus.Grasshopper.Param_TextOption { HasValue: false } &&
-            bar.Params.Input[10] is Param_Integer n && n.PersistentData.AllData(true).OfType<GH_Integer>().Single().Value == 12,
-            "Frozen Bar must append unset Good when/Sort and the new 12-row default.");
+        Require(bar.Params.Input.Count == 12 &&
+            bar.Params.Input[8] is ConduitPlus.Grasshopper.Param_TextOption { NickName: "G", HasValue: false } &&
+            bar.Params.Input[9] is ConduitPlus.Grasshopper.Param_TextOption { NickName: "O", HasValue: false } &&
+            bar.Params.Input[10] is Param_Integer { Name: "Visible rows", NickName: "N" } n &&
+            n.PersistentData.AllData(true).OfType<GH_Integer>().Single().Value == 12 &&
+            bar.Params.Input[11] is Param_GenericObject { NickName: "R", Optional: true, SourceCount: 0, PersistentData.DataCount: 0 },
+            "Frozen Bar must append unset Good when, Sort and Scale with a 12-row default.");
         var card = bar.Params.Output[0].VolatileData.AllData(true).Select(g => g.ScriptVariable()).OfType<CardSpec>().Single();
         Require(card.Title == "Member utilisation" && card.HasThreshold && card.Threshold == 1 && card.Keys.SequenceEqual(Enumerable.Range(1, 17).Select(i => $"M{i:00}")), $"Frozen legacy Bar: title={card.Title}, threshold={card.Threshold}, hasThreshold={card.HasThreshold}, keys={string.Join(",", card.Keys)}.");
     }

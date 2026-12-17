@@ -12,7 +12,7 @@ using Rhino;
 
 namespace ConduitPlus.Grasshopper;
 
-public sealed class CanvasCardComponent : GH_Component
+public sealed class CanvasCardComponent : ConduitComponent
 {
     private const string CardsDescription = "Metric, Bar, Table, Line, Title, Text, Legend or Key Legend cards in tree order; up to 12 unique cards";
     private string _themeName = Theme.NewComponentDefault.Name;
@@ -43,7 +43,8 @@ public sealed class CanvasCardComponent : GH_Component
     private readonly ParticipantLease _privateLease = new(new(0, Guid.Empty), "private", Guid.NewGuid());
     private bool _privateScheduled;
     internal bool BrushEnabled => _scopeValid && (_scope?.IsActive ?? true);
-    public CanvasCardComponent() : base("Canvas Card", "Canvas Card", "Display a stack of Conduit+ cards on the Grasshopper canvas", "Conduit+", "Display") {
+    public CanvasCardComponent() : base("Canvas Card", "Canvas Card", "Display a stack of Conduit+ cards on the Grasshopper canvas", "Conduit+", "Display", "Scope")
+    {
         // Grasshopper constructs every component while scanning plug-ins, so this must not start Display's global hooks.
         GdiCanvas.RegisterTextMetrics();
         ObjectChanged += (_, e) =>

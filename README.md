@@ -17,13 +17,14 @@ A docked Inspector is future work.
 ## Quick start
 
 1. Open [hello.gh](examples/hello.gh), or start with plain lists from your analysis.
-2. Feed values + names into **Bar**; set **Threshold** and **Good when** for your check.
+2. Feed values and names into **Bar**. Set **Threshold**, enable **Inputs → Good when**
+   and right-click the **G** input to choose Below, Above or Within.
 3. Feed types into **Colour Categories** (Programme style); send its colours to native
    **Custom Preview** with your geometry, and its **Legend** to the display.
    Wire matching names into Colour Categories **Keys** to enable legend selection.
 4. Wire geometry into Link **Geometry**, the same names into Link **Keys**, and Link into Overlay **Links**.
    Send cards into Overlay **Cards**; Bar and Table use their names as keys by default.
-   Wire **Scope** into both displays’ **Scope** inputs to share the selection.
+   Enable **Inputs → Scope** on each display and connect the same **Scope** to share the selection.
 5. Send Metric + Bar + Table cards into one **Canvas Card** to keep the review on the canvas.
 
 ## Requirements
@@ -324,10 +325,31 @@ Overlay remain available. Live API acceptance checks are recorded in
 All components are in the **Conduit+** category. Connect one or more card outputs
 to **Overlay**, **Canvas Card**, or **Canvas Overlay**.
 
+### Show or hide optional inputs
+
+Right-click a component and open **Inputs**. Check the ports you want to wire.
+For example, **Bar → Inputs → Scale** shows **R**, and **Overlay → Inputs → Size**
+shows **Z**. Hover over a letter for the full name and description.
+
+- **Hide unwired inputs** leaves required and connected inputs visible. Hiding
+  an input keeps its stored value active. To clear it, show the port and use
+  its normal Grasshopper controls.
+- **Show all inputs** restores the registered ports. Outputs stay visible.
+  Components with no optional inputs have no visibility menu.
+- **Title** and **Title Style** also have **Style inputs** for adding individual
+  style settings. See [Styling a Title](#styling-a-title).
+
+New components start with common inputs visible. Grasshopper saves your choices
+with each component and supports Undo and Redo. Older definitions open with
+their ports visible, with existing Title visibility settings preserved. Only
+the previous default labels are shortened. Custom nicknames and wires are kept.
+
+### Component reference
+
 | Component | Inputs and behavior |
 |---|---|
 | Metric | Value, title, unit, optional slot and appended Decimals (0–12); unwired precision preserves digits, numeric text uses a true minus (−), nonnumeric text is unchanged, missing values display an em dash. Appended optional Key targets a member; Members (exactly one text-tree branch) turns it into a group and requires a single Value; appended optional **Colour** (C, index 7) adds an accent strip at the card's left edge. A Value list makes one card per item using native GH matching for Title/Unit/Key. |
-| Bar | Numeric values, optional labels (default 1…n) and stable keys (default labels; repeated labels use 1…n with a Remark), title (default “Bar”), optional threshold and slot. Unset Threshold uses the neutral theme data colour with no marker; a set threshold enables good/bad colouring for Below/Above; Within bars are neutral, only the part beyond the tolerance is red (Below/Above accept zero for deltas; Within needs a positive tolerance). Optional **Colours** (one colour for every bar, or one per bar) override **Scale** and Threshold status. Members supplies one branch per entry and requires explicit Keys. Old files retain generated M01… keys and stored threshold/title values. Appended inputs: **Good when** (Gw, index 8), right-click Below / Above / Within (unset Below; ≤ / ≥ threshold, or −Threshold ≤ value ≤ Threshold; equality is good); **Sort** (O, index 9), Original / Worst first / Best first; **Visible rows** (N, index 10), default 12, 0 = all, otherwise 1–200; **Scale** (Sc, index 11), taking a Legend output from Colour Scale to colour each bar by its value. Worst is highest for Below, lowest for Above, or largest \|value\| for Within, including without a threshold. Sort is stable, missing values last in sorted modes, and keys, colours, labels and group memberships stay together. Values share one number of decimals: what the most precise value needs at two places (up to six so small values keep two significant digits). Every value shows that many, so decimal points line up. The measured right-aligned column uses a true minus (−); integer-only data has no decimals. |
+| Bar | Numeric values, optional labels (default 1…n) and stable keys (default labels; repeated labels use 1…n with a Remark), title (default “Bar”), optional threshold and slot. Unset Threshold uses the neutral theme data colour with no marker; a set threshold enables good/bad colouring for Below/Above; Within bars are neutral, only the part beyond the tolerance is red (Below/Above accept zero for deltas; Within needs a positive tolerance). Optional **Colours** (one colour for every bar, or one per bar) override **Scale** and Threshold status. Members supplies one branch per entry and requires explicit Keys. Old files retain generated M01… keys and stored threshold/title values. Appended inputs: **Good when** (G, index 8), right-click Below / Above / Within (unset Below; ≤ / ≥ threshold, or −Threshold ≤ value ≤ Threshold; equality is good); **Sort** (O, index 9), Original / Worst first / Best first; **Visible rows** (N, index 10), default 12, 0 = all, otherwise 1–200; **Scale** (R, index 11), taking a Legend output from Colour Scale to colour each bar by its value. Worst is highest for Below, lowest for Above, or largest \|value\| for Within, including without a threshold. Sort is stable, missing values last in sorted modes, and keys, colours, labels and group memberships stay together. Values share one number of decimals: what the most precise value needs at two places (up to six so small values keep two significant digits). Every value shows that many, so decimal points line up. The measured right-aligned column uses a true minus (−); integer-only data has no decimals. |
 | Distribution | Keyed values as stacked dots or a histogram, with optional Colour Scale fills, thresholds, and quartiles. |
 | Line | Ordered values (NaN leaves a gap), optional labels (1…n) and keys (default labels), title (default “Line”), optional threshold and slot, plus appended optional **Colour** (C, index 6) to tint the line and its derived area fill (unset uses the theme accent). A positive threshold, typed or wired, shows a band. Repeated labels with no Keys use 1…n with a Remark. |
 | Title | Title (default “Title”), optional Subtitle and multiline Description. Supply at least one text field. Position tl/tc/tr/bl/bc/br, Plain/Card background, shared text Colour, optional Fill and Style. See [Styling a Title](#styling-a-title). |
@@ -338,7 +360,7 @@ to **Overlay**, **Canvas Card**, or **Canvas Overlay**.
 | Colour Scale | Colour: Values tree, Palette (Teal; right-click shows swatch previews), optional Min/Max/Mid, Unit, Title, Slot and optional Below/Above colours and thresholds → Colours tree and a finished OKLab gradient Legend tree. One scale spans every branch unless a control has one value per branch (or **Scale scope** is Per branch), which gives each branch its own scale and legend; outputs keep the input paths. |
 | Colour Palette | Colour: Style (Programme, or 2–256 custom seed colours; right-click shows swatch previews), Count (8), Shift (0) → Colours and #RRGGBB Hex lists. Right-click **Order** chooses **Stable prefix** (default; growing Count keeps the first colours) or **Even spread**; never repeats via dynamic OKLCH extension up to 256. |
 | Colour Categories | Colour: Categories tree, optional member Keys, Palette (Programme, or 2–256 custom seed colours), Order, Title and Slot → Colours tree, Legend, distinct Categories, Category colours, Group keys and Members for a grouped Bar. Order pins colours across filtering; right-click **Show counts** defaults on and **Assign by** chooses First appearance, Alphabetical (natural numeric), or Stable name (fixed 256-colour pool). |
-| Table | Headers (H); optional Rows (R), one text-tree branch per row; Keys (K), default first-column values when unique and valid, otherwise 1…n with a remark; Title (T, default “Table”); Slot (S); Visible rows (N, default 8); Width (W, default 380 CSS px); appended Columns (Co, index 7), one text-tree branch per column; appended Decimals (D, index 8), optional 0–12 numeric display precision; appended **Colours** (C, index 9, flattened) for per-row left swatches (null or transparent omits a swatch). Set exactly one of Rows or Columns. |
+| Table | Headers (H); optional Rows (R), one text-tree branch per row; Keys (K), default first-column values when unique and valid, otherwise 1…n with a remark; Title (T, default “Table”); Slot (S); Visible rows (N, default 8); Width (W, default 380 CSS px); appended Columns (O, index 7), one text-tree branch per column; appended Decimals (D, index 8), optional 0–12 numeric display precision; appended **Colours** (C, index 9, flattened) for per-row left swatches (null or transparent omits a swatch). Set exactly one of Rows or Columns. |
 | Link | Geometry tree and optional Keys list: defaults to 1…n per branch, or per item for a single branch. Explicit keys match branch count (preferred), otherwise flattened item count. Repeated keys combine geometry. |
 | Scope | Optional Name is a display label only; wire its typed token to Canvas Card and Overlay to share selection and hover within this GH document. |
 | Overlay | Cards, optional Links, Theme, Scope, View and Size inputs; Selection and Events outputs. Empty items warn and are skipped; foreign items and duplicate card IDs report their index, while valid siblings still draw. Publication failures appear as runtime errors. With Links wired, zero key overlap warns with examples; individual unmatched cards get Remarks when others match. Auto theme by default for new components. **Size** (right-click 0.75–1.5×) scales all of that Overlay's cards. **View** defaults to Active viewport, which follows the bound document's active view on data solves while interaction solves stay in the bound view. Right-click View to pick an open standard viewport, or wire its name (trimmed, case-insensitive). The Overlay stays on that viewport if Rhino renames it, for example after `_SetView`; the name is looked up again when the file is reopened. A name that isn't open draws nothing and warns, then reconnects when that viewport appears. |
@@ -468,17 +490,17 @@ error on any branch stops the whole solve so no partial outputs appear.
 |---|---|---|---|
 | Values | V | Number tree, optional | Numbers to colour; one scale across branches unless scales are per branch. |
 | Palette | P | Text tree, optional | Teal; right-click a name (with swatch previews), or wire 2–256 colours (`#RRGGBB`, `#RRGGBBAA`, `R,G,B`, `A,R,G,B`, or named colours; 3-digit `#RGB` is not accepted). A list of names or a tree of palettes gives one per branch. |
-| Min | Mn | Number tree, optional | Value at the first colour; one, or one per branch. The Range menu supplies the default. |
-| Max | Mx | Number tree, optional | Value at the last colour; one, or one per branch. The Range menu supplies the default. |
-| Mid | Md | Number tree, optional | Centre, except diverging/Status ranges spanning zero use 0. Must be strictly between Min and Max. One, or one per branch. |
+| Min | I | Number tree, optional | Value at the first colour; one, or one per branch. The Range menu supplies the default. |
+| Max | X | Number tree, optional | Value at the last colour; one, or one per branch. The Range menu supplies the default. |
+| Mid | M | Number tree, optional | Centre, except diverging/Status ranges spanning zero use 0. Must be strictly between Min and Max. One, or one per branch. |
 | Unit | U | Text tree, optional | Empty; shown on the legend. One, or one per branch. |
 | Title | T | Text tree, optional | Legend; suffixed with the branch path when per branch. One, or one per branch. |
 | Slot | S | Text option tree, optional | Automatic. One, or one per branch. |
-| Below | Bl | Colour tree, optional | Colour for values below Min; unset uses the first colour. Alpha is ignored. One, or one per branch. |
-| Above | Ab | Colour tree, optional | Colour for values above Max; unset uses the last colour. Alpha is ignored. One, or one per branch. |
-| Thresholds | Th | Number tree, optional | Cutoffs for stepped colours; one list for all, or one branch per Values branch. |
-| Threshold colours | TC | Colour tree, optional | One colour for all cutoffs or one for each (per branch when grafted). |
-| Threshold sides | TS | Text tree, optional | Right-click Above or Below. Leave empty for Above, or supply one side for all cutoffs or one per cutoff (per branch when grafted). |
+| Below | B | Colour tree, optional | Colour for values below Min; unset uses the first colour. Alpha is ignored. One, or one per branch. |
+| Above | A | Colour tree, optional | Colour for values above Max; unset uses the last colour. Alpha is ignored. One, or one per branch. |
+| Thresholds | H | Number tree, optional | Cutoffs for stepped colours; one list for all, or one branch per Values branch. |
+| Threshold colours | F | Colour tree, optional | One colour for all cutoffs or one for each (per branch when grafted). |
+| Threshold sides | D | Text tree, optional | Right-click Above or Below. Leave empty for Above, or supply one side for all cutoffs or one per cutoff (per branch when grafted). |
 
 Outputs: **Colours (C)** colour tree, **Legend (L)** card tree (one legend at `{0}`, or one per
 branch path). Mid is the value at the
@@ -512,7 +534,7 @@ extending custom seeds; only past 256 categories do colours repeat with a warnin
 
 | Colour Categories input | Nick | Access | Default / meaning |
 |---|---|---|---|
-| Categories | Ca | Text tree | One category per item. Order alone can supply empty rows. |
+| Categories | C | Text tree | One category per item. Order alone can supply empty rows. |
 | Keys | K | Text tree, optional | One member key per item in path order, as on Link; enables selectable legend groups. |
 | Palette | P | Text tree, flattened, optional | Programme; right-click a name (with swatch previews), or wire 2–256 colours. |
 | Order | O | Text tree, flattened, optional | First appearance; a complete, unique list pins colours. |
@@ -523,9 +545,9 @@ extending custom seeds; only past 256 categories do colours repeat with a warnin
 |---|---|---|---|
 | Colours | C | Colour tree | Custom Preview or per-item Bar Colours; same paths/items as Categories. |
 | Legend | L | Card | Overlay or Canvas Card. |
-| Categories | Ca | Text list | Grouped Bar Labels, in legend order. |
-| Category colours | CC | Colour list | Grouped Bar Colours. |
-| Group keys | GK | Text list | Grouped Bar Keys; empty without Keys. |
+| Categories | A | Text list | Grouped Bar Labels, in legend order. |
+| Category colours | F | Colour list | Grouped Bar Colours. |
+| Group keys | K | Text list | Grouped Bar Keys; empty without Keys. |
 | Members | M | Text tree | Grouped Bar Members; one `{i}` branch per row including empty groups; empty without Keys. |
 
 Generated group keys are stable across solves and reopening the document. Separate
@@ -572,7 +594,7 @@ The Palette input menu also includes these ordered groups:
 For colours by index, use **Colour Palette**: **Style (S)** defaults to Programme (accepting
 a single palette name with swatch previews, or 2–256 custom seed colours — use separate
 components if you need multiple named styles), **Count (N)** to 8 (0–256; zero gives empty outputs)
-and optional **Shift (Sh)** to 0; outputs are **Colours (C)** and **Hex (H)** lists. Wire Colours to
+and optional **Shift (H)** to 0; outputs are **Colours (C)** and **Hex (H)** lists. Wire Colours to
 **Key Legend → Colours** and set Count to your label list length. Right-click **Order** chooses
 **Stable prefix** (default: the first colours never change when Count grows) or **Even spread**
 (rebalances all N colours together past the first two lead colours). Each style holds its

@@ -95,13 +95,34 @@ internal static class CanvasStackHostChecks
         var routed = (CanvasStackHit)Call(canvas.Attributes, "Hit", point)!;
         Require(routed.CardId == table.Id && routed.Key == region.Key, "Host hit map routed a lower-card row incorrectly.");
         // A cancelled lower-card scrollbar drag restores only its own offset.
-        state.Scroll(table.Id, 5);
-        canvas.Attributes.GetType().GetField("_pressedCard", Internal)!.SetValue(canvas.Attributes, table.Id);
-        canvas.Attributes.GetType().GetField("_originalOffset", Internal)!.SetValue(canvas.Attributes, 3);
-        canvas.Attributes.GetType().GetField("_dragScroll", Internal)!.SetValue(canvas.Attributes, true);
+        var interaction = (CardInteractionController)canvas.Attributes.GetType().GetField("_interaction", Internal)!.GetValue(canvas.Attributes)!;
+        var interactionFrame = (CardInteractionFrame)Get(canvas.Attributes, "InteractionFrame");
+        var displayedTable = interactionFrame.Cards.Single(c => c.Spec.Id == table.Id);
+        var originalOffset = displayedTable.Spec.ScrollOffset;
+        var barOffset = state.Specs.Single(c => c.Id == bar.Id).ScrollOffset;
+        Require(originalOffset == 3 && barOffset == 1 && state.Specs.Single(c => c.Id == table.Id).ScrollOffset == originalOffset,
+            "The displayed table and live scroll offsets disagree before the drag.");
+        var scrollBar = TableScroll.Bar(displayedTable.Spec, displayedTable.Theme) ?? throw new InvalidOperationException("Lower card has no scrollbar.");
+        var thumb = scrollBar.Thumb;
+        var press = new Point2(displayedTable.Bounds.X + thumb.X + thumb.Width / 2, displayedTable.Bounds.Y + thumb.Y + thumb.Height / 2);
+        var down = interaction.Down(interactionFrame, press, press, CardModifiers.None);
+        Require(down.Response == CardResponse.Capture && interaction.DraggingScroll && interaction.PressedCard == table.Id &&
+            interaction.OriginalOffset == originalOffset, "Pressing the lower card's scrollbar thumb did not start its drag.");
+        var drag = new Point2(press.X, displayedTable.Bounds.Y + scrollBar.Track.Y + scrollBar.Track.Height);
+        var move = interaction.Move(interactionFrame, drag, drag, CardModifiers.None);
+        Call(canvas.Attributes, "Apply", move);
+        var lastOffset = TableScroll.MaxOffset(displayedTable.Spec);
+        Require(move.Response == CardResponse.Handled && lastOffset > originalOffset &&
+            state.Specs.Single(c => c.Id == table.Id).ScrollOffset == lastOffset &&
+            state.Specs.Single(c => c.Id == bar.Id).ScrollOffset == barOffset, "The drag did not scroll only the lower card to its last row.");
         Call(canvas.Attributes, "CancelGesture");
-        Require(state.Specs.Single(c => c.Id == table.Id).ScrollOffset == 3 && state.Specs.Single(c => c.Id == bar.Id).ScrollOffset == 1,
+        Require(!interaction.Active && !interaction.DraggingScroll && interaction.OwnsRelease &&
+            state.Specs.Single(c => c.Id == table.Id).ScrollOffset == originalOffset &&
+            state.Specs.Single(c => c.Id == bar.Id).ScrollOffset == barOffset,
             "Cancelled stack drag restored the wrong card's scroll offset.");
+        var release = interaction.Up(interactionFrame, drag, drag, CardModifiers.None);
+        Require(release.Response == CardResponse.Release && release.Action is null && !interaction.OwnsRelease,
+            "The cancelled stack drag must consume its release without another action.");
         Call(canvas.Attributes, "Attach", control);
         control.Viewport.Width = 1000; control.Viewport.Height = 200;
         control.Viewport.Zoom = 1; control.Viewport.Tx = -(int)body.X; control.Viewport.Ty = -(int)body.Y;

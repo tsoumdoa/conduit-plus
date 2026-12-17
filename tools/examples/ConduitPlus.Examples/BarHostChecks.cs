@@ -25,9 +25,14 @@ internal static class BarHostChecks
         var bar = Add();
         ((Param_Number)bar.Params.Input[0]).PersistentData.AppendRange(new[] { new GH_Number(-4), new GH_Number(0), new GH_Number(12.5) });
         Solve(bar);
-        Check(bar.Params.Input.Count == 11 && bar.Params.Input[8] is Param_TextOption && bar.Params.Input[8].Name == "Good when" &&
-            bar.Params.Input[8].NickName == "Gw" && bar.Params.Input[9] is Param_TextOption && bar.Params.Input[9].Name == "Sort" &&
-            bar.Params.Input[9].NickName == "O" && bar.Params.Input[10].Name == "Visible rows" && bar.Params.Input[10].NickName == "N", "Bar appended input contract.");
+        Check(bar.Params.Input.Count == 12 &&
+            bar.Params.Input[4] is Param_Number { Name: "Threshold", NickName: "H", Access: GH_ParamAccess.item, Optional: true } &&
+            bar.Params.Input[6] is Param_Colour { Name: "Colours", NickName: "C", Access: GH_ParamAccess.list, Optional: true } &&
+            bar.Params.Input[8] is Param_TextOption { Name: "Good when", NickName: "G", Access: GH_ParamAccess.item, Optional: true } &&
+            bar.Params.Input[9] is Param_TextOption { Name: "Sort", NickName: "O", Access: GH_ParamAccess.item, Optional: true } &&
+            bar.Params.Input[10] is Param_Integer { Name: "Visible rows", NickName: "N", Access: GH_ParamAccess.item } &&
+            bar.Params.Input[11] is Param_GenericObject { Name: "Scale", NickName: "R", Access: GH_ParamAccess.item, Optional: true },
+            "Bar indexed input contract.");
         Check(Card(bar).MaxRows == 12 && Card(bar).GoodWhen == BarGoodWhen.Below && Card(bar).BarSort == BarOrder.Original && !Card(bar).HasThreshold, "Fresh Bar neutral defaults.");
         ((Param_TextOption)bar.Params.Input[8]).ApplyOption(InputOptions.BarGoodWhen[1]);
         ((Param_TextOption)bar.Params.Input[9]).ApplyOption(InputOptions.BarSort[1]); Rows(bar, 2);
@@ -39,8 +44,12 @@ internal static class BarHostChecks
         members.ExpireSolution(false); bar.Params.Input[2].ExpireSolution(false); Solve(bar);
         Check(Card(bar).GoodWhen == BarGoodWhen.Above && Card(bar).BarSort == BarOrder.WorstFirst && Card(bar).MaxRows == 2 && Card(bar).HasThreshold, "Right-click options and persistent Visible rows apply.");
         Check(Card(bar).Groups["delta"].Members.SequenceEqual(new[] { "member0" }) && Card(bar).Keys[0] == "delta", "Group identity remains attached to sorted Bar rows.");
+        bar.Params.Input[8].NickName = "Gw";
+        bar.Params.Input[11].NickName = "Sc";
         var archive = new GH_Archive(); var chunk = archive.CreateTopLevelNode("Bar"); bar.Write(chunk);
+        chunk.RemoveItem("HiddenInputs");
         var restored = Add(); restored.Read((GH_IReader)chunk); Solve(restored);
+        Check(restored.Params.Input[8].NickName == "G" && restored.Params.Input[11].NickName == "R", "Bar restores the stock Good when and Scale aliases.");
         Check(Card(restored).GoodWhen == BarGoodWhen.Above && Card(restored).BarSort == BarOrder.WorstFirst && Card(restored).MaxRows == 2 && Card(restored).Keys[0] == "delta", "Bar options and persistent keys roundtrip.");
         Check(InputOptions.BarGoodWhen.Select(o => o.Label).SequenceEqual(new[] { "Below", "Above", "Within" }), "Good when menu order.");
         ((Param_TextOption)bar.Params.Input[8]).ApplyOption(InputOptions.BarGoodWhen[2]); Solve(bar);
@@ -64,11 +73,20 @@ internal static class BarHostChecks
         // Simulate a saved Bar predating PR D, including a stored threshold and legacy generated keys.
         var old = Add(); ((Param_Number)old.Params.Input[0]).PersistentData.Append(new GH_Number(4));
         ((Param_Number)old.Params.Input[4]).PersistentData.Append(new GH_Number(1)); Text(old, 3, "Stored Bar");
-        for (var i = 10; i >= 8; i--) old.Params.UnregisterInputParameter(old.Params.Input[i], false);
+        old.Params.Input[4].NickName = "Th";
+        old.Params.Input[4].Optional = false;
+        old.Params.Input[6].Name = "Colors";
+        while (old.Params.Input.Count > 8) old.Params.UnregisterInputParameter(old.Params.Input[^1], false);
         var legacyArchive = new GH_Archive(); var legacyChunk = legacyArchive.CreateTopLevelNode("LegacyBar"); old.Write(legacyChunk);
+        legacyChunk.RemoveItem("HiddenInputs");
         legacyChunk.RemoveItem("ConduitPlus.DefaultsVersion"); gh.RemoveObject(old, false);
         var legacy = Add(); legacy.Read((GH_IReader)legacyChunk); Solve(legacy);
-        Check(legacy.Params.Input.Count == 11 && Card(legacy).MaxRows == 12 && Card(legacy).GoodWhen == BarGoodWhen.Below && Card(legacy).BarSort == BarOrder.Original, "Legacy archive restores appended Bar defaults, including new 12-row limit.");
+        Check(legacy.Params.Input.Count == 12 &&
+            legacy.Params.Input[4] is Param_Number { Name: "Threshold", NickName: "H", Optional: true } &&
+            legacy.Params.Input[6] is Param_Colour { Name: "Colours", NickName: "C" } &&
+            legacy.Params.Input[11] is Param_GenericObject { NickName: "R", Optional: true, PersistentData.DataCount: 0 } &&
+            Card(legacy).MaxRows == 12 && Card(legacy).GoodWhen == BarGoodWhen.Below && Card(legacy).BarSort == BarOrder.Original &&
+            Card(legacy).Mapping is null, "Legacy archive restores Bar aliases and appended defaults, including the 12-row limit.");
         Check(Card(legacy).Keys[0] == "M01" && Card(legacy).Title == "Stored Bar" && Card(legacy).Threshold == 1 && Card(legacy).HasThreshold, "Legacy Bar persistent values and generated keys preserved.");
         var resaved = new GH_Archive(); var resavedChunk = resaved.CreateTopLevelNode("ResavedBar"); legacy.Write(resavedChunk);
         var again = Add(); again.Read((GH_IReader)resavedChunk); Solve(again);

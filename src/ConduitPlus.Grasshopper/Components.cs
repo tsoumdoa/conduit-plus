@@ -52,7 +52,8 @@ internal static class AppendedInputs
     }
 }
 
-public abstract class CardComponent(string name, string nickname, string description) : GH_Component(name, nickname, description, "Conduit+", "Cards")
+public abstract class CardComponent(string name, string nickname, string description, params string[] hiddenInputs)
+    : ConduitComponent(name, nickname, description, "Conduit+", "Cards", hiddenInputs)
 {
     private Bitmap? _icon;
     protected abstract ComponentIcon IconKind { get; }
@@ -117,7 +118,8 @@ public sealed class MetricComponent : CardComponent
 {
     private bool _multipleRuns;
     protected override void BeforeSolveInstance() { _multipleRuns = false; base.BeforeSolveInstance(); }
-    public MetricComponent() : base("Metric", "Metric", "A result metric with optional numeric precision") { }
+    public MetricComponent() : base("Metric", "Metric", "A result metric with optional numeric precision",
+        "Slot", "Decimals", "Key", "Members", "Colour") { }
     public override Guid ComponentGuid => new("a7f32adb-ce5f-49c8-a33f-e3834a0ae201");
     protected override ComponentIcon IconKind => ComponentIcon.Metric;
     protected override void RegisterInputParams(GH_InputParamManager p)
@@ -167,7 +169,8 @@ public sealed class BarComponent : CardComponent
         Params.Input[8].Description = GoodWhenDescription;
         return result;
     }
-    public BarComponent() : base("Bar", "Bar", "Keyed signed bars with Below, Above or Within tolerance checks; NaN becomes a missing value") { }
+    public BarComponent() : base("Bar", "Bar", "Keyed signed bars with Below, Above or Within tolerance checks; NaN becomes a missing value",
+        "Slot", "Colours", "Members", "Good when", "Sort", "Scale") { }
     public override Guid ComponentGuid => new("a7f32adb-ce5f-49c8-a33f-e3834a0ae202");
     protected override ComponentIcon IconKind => ComponentIcon.Bar;
     protected override void RegisterInputParams(GH_InputParamManager p)
@@ -176,14 +179,14 @@ public sealed class BarComponent : CardComponent
         p.AddTextParameter("Labels", "L", "Optional labels (default 1…n)", GH_ParamAccess.list); p[1].Optional = true;
         p.AddTextParameter("Keys", "K", "Unique stable member keys; default labels", GH_ParamAccess.list); p[2].Optional = true;
         p.AddTextParameter("Title", "T", "Chart title", GH_ParamAccess.item, "Bar");
-        p.AddNumberParameter("Threshold", "Th", "Optional nonnegative threshold; Within needs a positive tolerance. Unset uses the neutral data colour; Below/Above accept zero for signed deltas", GH_ParamAccess.item); p[4].Optional = true;
+        p.AddNumberParameter("Threshold", "H", "Optional nonnegative threshold; Within needs a positive tolerance. Unset uses the neutral data colour; Below/Above accept zero for signed deltas", GH_ParamAccess.item); p[4].Optional = true;
         p.AddParameter(new Param_TextOption(), "Slot", "S", "Right-click to choose a position, or wire tl, tr, bl, br, lc or rc", GH_ParamAccess.item); p[5].Optional = true;
         p.AddColourParameter("Colours", "C", ColoursDescription, GH_ParamAccess.list); p[6].Optional = true;
         p.AddTextParameter("Members", "M", "One path-ordered branch per bar, including empty branches; requires explicit Keys", GH_ParamAccess.tree); p[7].Optional = true;
-        p.AddParameter(new Param_TextOption { Options = InputOptions.BarGoodWhen }, "Good when", "Gw", GoodWhenDescription, GH_ParamAccess.item); p[8].Optional = true;
+        p.AddParameter(new Param_TextOption { Options = InputOptions.BarGoodWhen }, "Good when", "G", GoodWhenDescription, GH_ParamAccess.item); p[8].Optional = true;
         p.AddParameter(new Param_TextOption { Options = InputOptions.BarSort }, "Sort", "O", "Original, Worst first or Best first; missing values sort last. Worst is highest for Below, lowest for Above, largest |value| for Within", GH_ParamAccess.item); p[9].Optional = true;
         p.AddIntegerParameter("Visible rows", "N", "Rows shown at once (default 12); 0 = all, 1–200 otherwise. Scroll with the viewport wheel or scrollbar; canvas uses the scrollbar", GH_ParamAccess.item, BarPresentation.DefaultVisibleRows);
-        p.AddGenericParameter("Scale", "Sc", "Optional Legend output from Colour Scale; colours each bar by its value. Colours override it", GH_ParamAccess.item); p[11].Optional = true;
+        p.AddGenericParameter("Scale", "R", "Optional Legend output from Colour Scale; colours each bar by its value. Colours override it", GH_ParamAccess.item); p[11].Optional = true;
     }
     protected override void SolveInstance(IGH_DataAccess da)
     {
@@ -211,7 +214,7 @@ public sealed class BarComponent : CardComponent
 
 public sealed class LineComponent : CardComponent
 {
-    public LineComponent() : base("Line", "Line", "Keyed result samples; NaN becomes a gap") { }
+    public LineComponent() : base("Line", "Line", "Keyed result samples; NaN becomes a gap", "Threshold", "Slot", "Colour") { }
     public override Guid ComponentGuid => new("a7f32adb-ce5f-49c8-a33f-e3834a0ae206");
     protected override ComponentIcon IconKind => ComponentIcon.Line;
     protected override void RegisterInputParams(GH_InputParamManager p)
@@ -220,7 +223,7 @@ public sealed class LineComponent : CardComponent
         p.AddTextParameter("Labels", "L", "Optional labels; default 1…n", GH_ParamAccess.list); p[1].Optional = true;
         p.AddTextParameter("Keys", "K", "Unique stable keys; default labels", GH_ParamAccess.list); p[2].Optional = true;
         p.AddTextParameter("Title", "T", "Chart title", GH_ParamAccess.item, "Line");
-        p.AddNumberParameter("Threshold", "Th", "Set a positive threshold to show the band; unset or nonpositive hides it", GH_ParamAccess.item); p[4].Optional = true;
+        p.AddNumberParameter("Threshold", "H", "Set a positive threshold to show the band; unset or nonpositive hides it", GH_ParamAccess.item); p[4].Optional = true;
         p.AddParameter(new Param_TextOption(), "Slot", "S", "Right-click to choose a position, or wire tl, tr, bl, br, lc or rc", GH_ParamAccess.item); p[5].Optional = true;
         p.AddColourParameter("Colour", "C", "Optional line colour; the area under it uses a faint tint. Unset uses the theme accent. Alpha is ignored", GH_ParamAccess.item); p[6].Optional = true;
     }
@@ -238,16 +241,16 @@ public sealed class LineComponent : CardComponent
 public sealed class TitleComponent : CardComponent
 {
     private const int StyleInputStart = 8;
-    private readonly TitleInputVisibility _visibility = new(compactTitle: true);
     private TitleStyle _style = new();
     private CardSpec? _firstResult;
     private bool _firstShared;
     private bool _firstFill;
 
-    public TitleComponent() : base("Title", "Title", "Viewport title, subtitle and description") { }
+    public TitleComponent() : base("Title", "Title", "Viewport title, subtitle and description",
+        "Background", "Colour", "Fill", "Style") { }
     public override Guid ComponentGuid => new("c40c6535-a998-498b-bb34-0070ff874646");
     protected override ComponentIcon IconKind => ComponentIcon.Title;
-    public override void CreateAttributes() => m_attributes = _visibility.CreateAttributes(this);
+    private protected override int InputMenuCount => StyleInputStart;
     protected override void RegisterInputParams(GH_InputParamManager p)
     {
         p.AddTextParameter("Title", "T", "Title", GH_ParamAccess.item, "Title");
@@ -326,10 +329,7 @@ public sealed class TitleComponent : CardComponent
             style => ApplyLocalStyle(TitleStyleInputs.RestoreLocked(style, _style, locked)), locked,
             first is null ? null : style => TitleMetrics.Layout(first with { TitleStyle = style },
                 FindDisplayTheme(), TextMetrics.Measurer));
-        var inputs = new ToolStripMenuItem("Inputs");
-        menu.Items.Add(inputs);
-        _visibility.AppendMenu(this, inputs.DropDown, StyleInputStart);
-        TitleStyleInputs.AppendInputMenu(this, menu, StyleInputStart, includeFill: false, _visibility);
+        TitleStyleInputs.AppendInputMenu(this, menu, StyleInputStart, includeFill: false, InputVisibility);
     }
 
     internal void ApplyLocalStyle(TitleStyle style)
@@ -341,7 +341,7 @@ public sealed class TitleComponent : CardComponent
     }
 
     internal void SetInputExposed(string key, bool exposed) =>
-        TitleStyleInputs.SetInputExposed(this, StyleInputStart, key, exposed, _visibility);
+        TitleStyleInputs.SetInputExposed(this, StyleInputStart, key, exposed, InputVisibility);
 
     private Theme FindDisplayTheme()
     {
@@ -360,7 +360,6 @@ public sealed class TitleComponent : CardComponent
     {
         TitleStyleArchive.Write(writer, _style);
         TitleStyleInputs.Write(this, StyleInputStart, writer);
-        _visibility.Write(writer);
         return base.Write(writer);
     }
 
@@ -368,7 +367,6 @@ public sealed class TitleComponent : CardComponent
     {
         _style = TitleStyleArchive.Read(reader);
         var parametersChanged = TitleStyleInputs.Read(this, StyleInputStart, reader, includeFill: false);
-        _visibility.Read(reader);
         var result = base.Read(reader);
         if (result && TitleStyleInputs.HasLegacyNickNames(reader))
         {
@@ -384,7 +382,7 @@ public sealed class TitleComponent : CardComponent
 
 public sealed class TextComponent : CardComponent
 {
-    public TextComponent() : base("Text", "Text", "A wrapped note with explicit newlines (up to 30 lines)") { }
+    public TextComponent() : base("Text", "Text", "A wrapped note with explicit newlines (up to 30 lines)", "Slot") { }
     public override Guid ComponentGuid => new("a7f32adb-ce5f-49c8-a33f-e3834a0ae207");
     protected override ComponentIcon IconKind => ComponentIcon.Text;
     protected override void RegisterInputParams(GH_InputParamManager p)
@@ -407,7 +405,8 @@ public sealed class LegendComponent : CardComponent
 {
     private const string ColoursDescription = "Swatch colours or 2+ evenly spaced gradient stops. Alpha is ignored";
     private const string LabelsDescription = "One label per colour in categorical mode";
-    public LegendComponent() : base("Legend", "Legend", "Categorical swatches or a gradient scale when Min and Max are set") { }
+    public LegendComponent() : base("Legend", "Legend", "Categorical swatches or a gradient scale when Min and Max are set",
+        "Keys", "Slot", "Members", "Visible rows") { }
     public override Guid ComponentGuid => new("a7f32adb-ce5f-49c8-a33f-e3834a0ae208");
     protected override ComponentIcon IconKind => ComponentIcon.Legend;
     public override bool Read(GH_IReader reader)
@@ -422,8 +421,8 @@ public sealed class LegendComponent : CardComponent
     {
         p.AddColourParameter("Colours", "C", ColoursDescription, GH_ParamAccess.list);
         p.AddTextParameter("Labels", "L", LabelsDescription, GH_ParamAccess.list); p[1].Optional = true;
-        p.AddNumberParameter("Min", "Mn", "Set both Min and Max for a gradient", GH_ParamAccess.item); p[2].Optional = true;
-        p.AddNumberParameter("Max", "Mx", "Gradient maximum", GH_ParamAccess.item); p[3].Optional = true;
+        p.AddNumberParameter("Min", "I", "Set both Min and Max for a gradient", GH_ParamAccess.item); p[2].Optional = true;
+        p.AddNumberParameter("Max", "X", "Gradient maximum", GH_ParamAccess.item); p[3].Optional = true;
         p.AddTextParameter("Unit", "U", "Optional gradient unit", GH_ParamAccess.item, "");
         p.AddTextParameter("Keys", "K", "Optional unique categorical selection keys", GH_ParamAccess.list); p[5].Optional = true;
         p.AddTextParameter("Title", "T", "Legend title", GH_ParamAccess.item, "Legend");
@@ -456,7 +455,8 @@ public sealed class LegendComponent : CardComponent
 public sealed class KeyLegendComponent : CardComponent
 {
     private const string ColoursDescription = "One swatch colour per key. Alpha is ignored";
-    public KeyLegendComponent() : base("Key Legend", "KeyLegend", "Simple colour key: one swatch and label per key, with optional values") { }
+    public KeyLegendComponent() : base("Key Legend", "KeyLegend", "Simple colour key: one swatch and label per key, with optional values",
+        "Slot", "Visible rows") { }
     public override Guid ComponentGuid => new("f1deb262-9f13-4293-bc5f-cb98b926dc3c");
     protected override ComponentIcon IconKind => ComponentIcon.KeyLegend;
     public override bool Read(GH_IReader reader)
@@ -498,7 +498,8 @@ public sealed class KeyLegendComponent : CardComponent
 public sealed class TableComponent : CardComponent
 {
     private const string ColoursDescription = "Optional swatch colour per row, shown at the row's left; one per row. Null or transparent omits a swatch; alpha is otherwise ignored";
-    public TableComponent() : base("Table", "Table", "Rows or Columns as a text tree; optional stable row keys") { }
+    public TableComponent() : base("Table", "Table", "Rows or Columns as a text tree; optional stable row keys",
+        "Slot", "Columns", "Decimals", "Colours") { }
     public override Guid ComponentGuid => new("a7f32adb-ce5f-49c8-a33f-e3834a0ae203");
     protected override ComponentIcon IconKind => ComponentIcon.Table;
     public override bool Read(GH_IReader reader)
@@ -518,7 +519,7 @@ public sealed class TableComponent : CardComponent
         p.AddParameter(new Param_TextOption(), "Slot", "S", "Right-click to choose a position, or wire tl, tr, bl, br, lc or rc", GH_ParamAccess.item); p[4].Optional = true;
         p.AddIntegerParameter("Visible rows", "N", "Rows shown at once; more rows scroll (wheel or scrollbar)", GH_ParamAccess.item, TableScroll.DefaultVisibleRows);
         p.AddNumberParameter("Width", "W", "Table width in CSS pixels (180–1200)", GH_ParamAccess.item, 380);
-        p.AddTextParameter("Columns", "Co", "One branch per column in path order, one item per row; set Rows or Columns", GH_ParamAccess.tree); p[7].Optional = true;
+        p.AddTextParameter("Columns", "O", "One branch per column in path order, one item per row; set Rows or Columns", GH_ParamAccess.tree); p[7].Optional = true;
         p.AddIntegerParameter("Decimals", "D", "Decimal places for numeric cells (0–12). Unset keeps your text, but tidies raw analysis numbers with long decimals. Sorting always uses the full value", GH_ParamAccess.item); p[8].Optional = true;
         p.AddColourParameter("Colours", "C", ColoursDescription, GH_ParamAccess.list); p[9].DataMapping = GH_DataMapping.Flatten; p[9].Optional = true;
     }
@@ -552,7 +553,7 @@ public sealed class TableComponent : CardComponent
     }
 }
 
-public sealed class LinkComponent : GH_Component
+public sealed class LinkComponent : ConduitComponent
 {
     private Bitmap? _icon;
     public override bool Read(GH_IReader reader)
@@ -640,7 +641,8 @@ public sealed class OverlayComponent : PreviewDisplayComponent
     }
     private Bitmap? _icon;
     private DisplayVisibility Visibility => DisplayVisibility.Evaluate(Hidden, Locked);
-    public OverlayComponent() : base("Overlay", "Overlay", "Display cards following the active Rhino viewport by default, or in a named viewport; click bars/rows for keyed selection")
+    public OverlayComponent() : base("Overlay", "Overlay", "Display cards following the active Rhino viewport by default, or in a named viewport; click bars/rows for keyed selection",
+        "Scope", "View", "Size")
     {
         ObjectChanged += (_, e) =>
         {
@@ -821,7 +823,7 @@ public sealed class OverlayComponent : PreviewDisplayComponent
         p.AddGenericParameter("Scope", "S", "Optional explicit selection Scope; exactly one token across the tree", GH_ParamAccess.tree); p[3].Optional = true;
         p.AddParameter(new Param_TextOption { OptionsProvider = ViewOptions }, "View", "V", "Active viewport or a named standard Rhino viewport", GH_ParamAccess.item); p[4].Optional = true;
         p.AddParameter(new Param_SizeOption(), "Size", "Z", "Card size multiplier, 0.75 to 1.5 (default 1)", GH_ParamAccess.item); p[5].Optional = true;
-        p.AddGenericParameter("Labels", "Lb", "Optional Link or Labels specifications", GH_ParamAccess.tree); p[6].Optional = true;
+        p.AddGenericParameter("Labels", "B", "Optional Link or Labels specifications", GH_ParamAccess.tree); p[6].Optional = true;
     }
     private readonly Dictionary<string, (GH_RuntimeMessageLevel Level, string Text)> _notices = [];
     private readonly List<(GH_RuntimeMessageLevel Level, string Text)> _solveMessages = [];

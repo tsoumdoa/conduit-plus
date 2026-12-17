@@ -42,7 +42,7 @@ public sealed class CanvasOverlayComponent : PreviewDisplayComponent, ICanvasOve
         }
     }
     private bool ThemeInputSet => Params.Input[1] is Param_TextOption { HasValue: true };
-    public CanvasOverlayComponent() : base("Canvas Overlay", "Canvas Overlay", "Pin Conduit+ cards to the Grasshopper canvas window")
+    public CanvasOverlayComponent() : base("Canvas Overlay", "Canvas Overlay", "Pin Conduit+ cards to the Grasshopper canvas window", "Scope")
     {
         GdiCanvas.RegisterTextMetrics();
         State.Changed += PrivateChanged;
