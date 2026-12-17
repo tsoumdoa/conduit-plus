@@ -186,7 +186,59 @@ including older definitions). Turning it on moves immediately; turning it off ke
 view until the next data solve. Setting View by wire or right-click overrides and disables the toggle.
 Switching to a layout or another Rhino document does not move the cards.
 
-Titles scale with the viewport, support six positions, and hide last.
+Titles scale with the viewport, support six positions, and hide last. A bottom-left
+Title stays at the normal margin even when Rhino shows the XYZ icon. The two may
+overlap. Other cards still clear the icon.
+
+### Styling a Title
+
+New Titles show **T** (Title), **S** (Subtitle), **D** (Description) and **P**
+(Position). Right-click **Title → Inputs** to show or hide individual ports,
+including **B** (Background), **C** (Colour), **F** (Fill) and **Y** (Style).
+Existing definitions keep their visible ports. Hover over a port for its full name.
+
+Right-click **Title → Style inputs** to add a specific override. For example,
+connect a slider to **Description → Line height** (**H**) and another to
+**Description gap** (**G**) to control the space above the paragraph. If more
+than one block has a line height input, the labels include the block initial,
+such as **SH** for Subtitle and **DH** for Description.
+
+Use **Inputs → Hide unwired inputs** to keep only connected ports on the canvas.
+Hidden values still apply. **Show all inputs** restores the standard ports and
+any style inputs you have added. On **Title Style**, both commands are under
+**Style inputs**. Disconnect a wire before hiding its port. Visibility changes
+support Undo and are saved with the definition.
+
+Right-click **Title → Appearance → Presets** to try **Paper**, **Ink**, **Print** or
+**Plain**. The Appearance menu also sets individual properties without adding wires.
+Changes update the viewport directly. Use Grasshopper Undo to go back, or reset a
+property, a block or the whole appearance from its menu.
+
+| Control | Effect |
+| --- | --- |
+| Font, weight, italic, ink and size | Set each block independently. A block's ink overrides the shared **Colour** input. Automatic ink takes the background into account. |
+| Line height | Distance between successive baselines within a block. Leave blank to scale with size. A value too small for the font is raised to fit it. |
+| Subtitle gap and description gap | Extra space before the indicated block. Empty blocks leave no gap. With no subtitle, the description gap follows the title. |
+| Letter spacing (tracking) | Adjust Latin lettering. Tightening is limited to 10% of the font size. Lines with complex scripts or combining marks keep their natural spacing to preserve shaping. |
+| Fill and opacity | Set a background even in Plain mode. Zero opacity removes the background. Text stays opaque. Reset Fill to restore Plain or Card. |
+| Padding and alignment | Inset the text from the box edge. Auto alignment follows Position. Left, Centre and Right override it without moving the box. |
+
+Sizes and distances use logical pixels before viewport scaling. The original defaults
+are 26/32, 14/20 and 12/18 for size/line height, with gaps of 2 and 4. Explicit
+line breaks, wrapping and the existing limits of two, two and four lines still apply.
+The viewport can shorten blocks further when space runs out.
+
+For a quick colour change, enable **Inputs → Fill** and connect a **Colour Swatch**. Its alpha sets
+background opacity. A direct Fill overrides any style fill.
+
+For several titles, add **Title Style** from **Conduit+ → Cards**. Enable
+**Inputs → Style** on each Title and connect the shared output. Right-click
+**Title Style → Style inputs → Title → Size** and wire a number slider to **Z**
+to change all their heading sizes together. A setting exposed
+on an individual Title overrides that shared value when supplied. Each Title keeps
+its own text and position. Disconnect Style to restore local settings.
+
+### Overlay layout and visibility
 
 Layout: cards scale with the viewport (1600 × 900 is 1×), wrap into columns that keep the middle clear for the model, and shrink down to 0.625×. When they still do not fit, the last-wired cards hide, with a "+N cards" chip in the viewport and a warning on Overlay. Click the chip to list the hidden cards; Escape or another click closes the list. Clicking a hidden card in the list shows it over the model until you click it again or press Escape. Size scales one Overlay.
 
@@ -278,7 +330,8 @@ to **Overlay**, **Canvas Card**, or **Canvas Overlay**.
 | Bar | Numeric values, optional labels (default 1…n) and stable keys (default labels; repeated labels use 1…n with a Remark), title (default “Bar”), optional threshold and slot. Unset Threshold uses the neutral theme data colour with no marker; a set threshold enables good/bad colouring for Below/Above; Within bars are neutral, only the part beyond the tolerance is red (Below/Above accept zero for deltas; Within needs a positive tolerance). Optional **Colours** (one colour for every bar, or one per bar) override **Scale** and Threshold status. Members supplies one branch per entry and requires explicit Keys. Old files retain generated M01… keys and stored threshold/title values. Appended inputs: **Good when** (Gw, index 8), right-click Below / Above / Within (unset Below; ≤ / ≥ threshold, or −Threshold ≤ value ≤ Threshold; equality is good); **Sort** (O, index 9), Original / Worst first / Best first; **Visible rows** (N, index 10), default 12, 0 = all, otherwise 1–200; **Scale** (Sc, index 11), taking a Legend output from Colour Scale to colour each bar by its value. Worst is highest for Below, lowest for Above, or largest \|value\| for Within, including without a threshold. Sort is stable, missing values last in sorted modes, and keys, colours, labels and group memberships stay together. Values share one number of decimals: what the most precise value needs at two places (up to six so small values keep two significant digits). Every value shows that many, so decimal points line up. The measured right-aligned column uses a true minus (−); integer-only data has no decimals. |
 | Distribution | Keyed values as stacked dots or a histogram, with optional Colour Scale fills, thresholds, and quartiles. |
 | Line | Ordered values (NaN leaves a gap), optional labels (1…n) and keys (default labels), title (default “Line”), optional threshold and slot, plus appended optional **Colour** (C, index 6) to tint the line and its derived area fill (unset uses the theme accent). A positive threshold, typed or wired, shows a band. Repeated labels with no Keys use 1…n with a Remark. |
-| Title | Title (default “Title”), optional Subtitle and multiline Description (at least one text field required); Position tl/tc/tr/bl/bc/br; Plain/Card background; appended Colour sets the text colour (plain text chooses black or white for best worst-case contrast against the viewport/canvas background, including gradient colours and Rendered-mode render settings; a subtle surface halo protects mixed backgrounds). Scales with the viewport, hides last, not clickable. |
+| Title | Title (default “Title”), optional Subtitle and multiline Description. Supply at least one text field. Position tl/tc/tr/bl/bc/br, Plain/Card background, shared text Colour, optional Fill and Style. See [Styling a Title](#styling-a-title). |
+| Title Style | Reusable appearance for Title. Right-click **Appearance** to set a value or **Style inputs** to expose individual inputs for wires. |
 | Text | Optional title, text with explicit newlines and word wrapping, width (default 280) and slot; capped at 30 lines with an ellipsis. |
 | Legend | **Colours** and labels for categorical swatches; set both Min and Max (typed or wired) for a gradient with nice ticks and optional unit. Optional categorical keys enable brushing and selection; appended Members defines one group per entry (requires explicit Keys); appended **Visible rows** (N, index 9, default 16, 0 = all, 1–200) scrolls larger categorical legends. Gradient mode rejects Members and does not scroll. One bound warns and keeps swatches when labels match; otherwise supply matching labels or both bounds. |
 | Key Legend | Required Keys (display labels) and **Colours**, optional text Values, title, slot, and appended **Visible rows** (N, index 5, default 16, 0 = all, 1–200) for scrolling legends. A simple display-only colour key with no selection or linked geometry. |

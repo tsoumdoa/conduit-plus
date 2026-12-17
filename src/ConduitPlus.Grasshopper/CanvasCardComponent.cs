@@ -24,9 +24,13 @@ public sealed class CanvasCardComponent : GH_Component
     {
         get
         {
-            var background = global::Grasshopper.GUI.Canvas.GH_Skin.canvas_back;
+            var skin = global::Grasshopper.GUI.Canvas.GH_Skin.canvas_back;
+            var background = new ColorRgba(skin.R, skin.G, skin.B);
             return RhinoTheme.Resolve(Theme.ReadSelection(_themeName)) with
-            { PlainTitleInk = TitleMetrics.InkForBackground(new(background.R, background.G, background.B)) };
+            {
+                PlainTitleInk = TitleMetrics.InkForBackground(background),
+                ViewportBackground = background.ToHex()
+            };
         }
     }
     internal string Placeholder { get; private set; } = "Connect Conduit+ Cards";

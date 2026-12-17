@@ -237,9 +237,17 @@ public sealed class LineComponent : CardComponent
 
 public sealed class TitleComponent : CardComponent
 {
+    private const int StyleInputStart = 8;
+    private readonly TitleInputVisibility _visibility = new(compactTitle: true);
+    private TitleStyle _style = new();
+    private CardSpec? _firstResult;
+    private bool _firstShared;
+    private bool _firstFill;
+
     public TitleComponent() : base("Title", "Title", "Viewport title, subtitle and description") { }
     public override Guid ComponentGuid => new("c40c6535-a998-498b-bb34-0070ff874646");
     protected override ComponentIcon IconKind => ComponentIcon.Title;
+    public override void CreateAttributes() => m_attributes = _visibility.CreateAttributes(this);
     protected override void RegisterInputParams(GH_InputParamManager p)
     {
         p.AddTextParameter("Title", "T", "Title", GH_ParamAccess.item, "Title");
@@ -247,16 +255,34 @@ public sealed class TitleComponent : CardComponent
         p.AddTextParameter("Description", "D", "Description; newlines are preserved", GH_ParamAccess.item);
         p.AddParameter(new Param_TextOption { Options = InputOptions.TitlePositions }, "Position", "P", "Right-click to choose, or wire tl, tc, tr, bl, bc or br", GH_ParamAccess.item);
         p.AddParameter(new Param_TextOption { Options = new InputOption[] { new("Plain", "Plain"), new("Card", "Card") } }, "Background", "B", "Plain or Card", GH_ParamAccess.item);
-        p.AddColourParameter("Colour", "C", "Text colour. Plain titles default to black; Card titles default to the theme's text colours", GH_ParamAccess.item);
-        for (var i = 0; i < 6; i++) p[i].Optional = true;
+        p.AddColourParameter("Colour", "C", "Shared ink for blocks without their own colour. Leave unset for automatic ink.", GH_ParamAccess.item);
+        p.AddColourParameter("Fill", "F", "Background colour and opacity. Overrides the Title Style fill.", GH_ParamAccess.item);
+        p.AddGenericParameter("Style", "Y", "Reusable appearance from a Title Style component. Overrides local appearance.", GH_ParamAccess.item);
+        for (var i = 0; i < 8; i++) p[i].Optional = true;
     }
+
+    protected override void BeforeSolveInstance()
+    {
+        base.BeforeSolveInstance();
+        _firstResult = null;
+    }
+
     protected override void SolveInstance(IGH_DataAccess da)
     {
         string title = "", subtitle = "", description = "", position = "", background = "";
         da.GetData(0, ref title); da.GetData(1, ref subtitle); da.GetData(2, ref description); da.GetData(3, ref position); da.GetData(4, ref background);
         var colour = System.Drawing.Color.Empty; string[] colours = da.GetData(5, ref colour) ? [$"#{colour.R:X2}{colour.G:X2}{colour.B:X2}"] : [];
-        if (string.IsNullOrWhiteSpace(title) && string.IsNullOrWhiteSpace(subtitle) && string.IsNullOrWhiteSpace(description))
-        { AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Add a title, subtitle or description."); return; }
+        var style = _style;
+        GH_ObjectWrapper? styleInput = null;
+        var shared = da.GetData(7, ref styleInput) ? styleInput?.Value as TitleStyle : null;
+        if (shared is not null) style = shared;
+        else if (HasInput(7))
+            AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "Connect a Title Style to Style. Using local appearance where no style is available.");
+        try { style = TitleStyleInputs.Apply(this, da, StyleInputStart, style); }
+        catch (ArgumentException e) { AddRuntimeMessage(GH_RuntimeMessageLevel.Error, e.Message); return; }
+        var fill = Color.Empty;
+        var hasFill = da.GetData(6, ref fill);
+        if (hasFill) style = style with { Fill = TitleStyleArchive.Fill(fill) };
         Slot? slot = null;
         if (!string.IsNullOrEmpty(position))
         {
@@ -266,8 +292,93 @@ public sealed class TitleComponent : CardComponent
         var card = string.Equals(background, "Card", StringComparison.OrdinalIgnoreCase);
         if (!string.IsNullOrEmpty(background) && !card && !string.Equals(background, "Plain", StringComparison.OrdinalIgnoreCase))
             AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "Unknown background; using Plain.");
-        try { Output(da, new CardSpec { Id = CardId(da), Kind = CardKind.Title, Title = title, Subtitle = subtitle, Text = description, WiredSlot = slot, Background = card ? TitleBackground.Card : TitleBackground.Plain, Colors = colours }); }
-        catch (ArgumentException e) { AddRuntimeMessage(GH_RuntimeMessageLevel.Error, e.Message); }
+        var spec = new CardSpec
+        {
+            Id = CardId(da), Kind = CardKind.Title, Title = title, Subtitle = subtitle, Text = description,
+            WiredSlot = slot, Background = card ? TitleBackground.Card : TitleBackground.Plain,
+            Colors = colours, TitleStyle = style == new TitleStyle() ? null : style
+        };
+        if (string.IsNullOrWhiteSpace(title) && string.IsNullOrWhiteSpace(subtitle) && string.IsNullOrWhiteSpace(description))
+        { AddRuntimeMessage(GH_RuntimeMessageLevel.Error, "Add a title, subtitle or description."); return; }
+        try { Output(da, spec); }
+        catch (ArgumentException e) { AddRuntimeMessage(GH_RuntimeMessageLevel.Error, e.Message); return; }
+        // Only validated styles may be measured for the menu's live values.
+        if (_firstResult is null)
+        {
+            _firstShared = shared is not null;
+            _firstFill = hasFill;
+            _firstResult = spec;
+        }
+    }
+
+    protected override void AppendAdditionalComponentMenuItems(ToolStripDropDown menu)
+    {
+        base.AppendAdditionalComponentMenuItems(menu);
+        var first = _firstResult;
+        var locked = TitleStyleInputs.DrivenKeys(this, StyleInputStart);
+        if (_firstShared && first is not null)
+        {
+            locked.UnionWith(TitleStyleInputs.AllKeys);
+            Menu_AppendItem(menu, "Appearance from connected Style", (_, _) => { }, false);
+        }
+        if (_firstFill && first is not null) locked.Add("Fill");
+        TitleStyleMenu.Append(menu, first is null ? _style : first.TitleStyle ?? new TitleStyle(),
+            style => ApplyLocalStyle(TitleStyleInputs.RestoreLocked(style, _style, locked)), locked,
+            first is null ? null : style => TitleMetrics.Layout(first with { TitleStyle = style },
+                FindDisplayTheme(), TextMetrics.Measurer));
+        var inputs = new ToolStripMenuItem("Inputs");
+        menu.Items.Add(inputs);
+        _visibility.AppendMenu(this, inputs.DropDown, StyleInputStart);
+        TitleStyleInputs.AppendInputMenu(this, menu, StyleInputStart, includeFill: false, _visibility);
+    }
+
+    internal void ApplyLocalStyle(TitleStyle style)
+    {
+        if (style == _style) return;
+        RecordUndoEvent("Set title appearance");
+        _style = style;
+        ExpireSolution(true);
+    }
+
+    internal void SetInputExposed(string key, bool exposed) =>
+        TitleStyleInputs.SetInputExposed(this, StyleInputStart, key, exposed, _visibility);
+
+    private Theme FindDisplayTheme()
+    {
+        var overlay = Params.Output[0].Recipients.Select(p => p.Attributes.GetTopLevel.DocObject)
+            .OfType<OverlayComponent>().FirstOrDefault();
+        if (overlay is not null && OverlayManager.ShownCards(overlay.InstanceGuid) is { } shown)
+            return shown.Theme;
+        var selection = overlay?.SelectedTheme ?? Theme.NewComponentDefault;
+        var document = RhinoDoc.ActiveDoc;
+        return document?.Views.ActiveView is { } view
+            ? RhinoTheme.ForViewport(selection, view.MainViewport, document)
+            : selection;
+    }
+
+    public override bool Write(GH_IWriter writer)
+    {
+        TitleStyleArchive.Write(writer, _style);
+        TitleStyleInputs.Write(this, StyleInputStart, writer);
+        _visibility.Write(writer);
+        return base.Write(writer);
+    }
+
+    public override bool Read(GH_IReader reader)
+    {
+        _style = TitleStyleArchive.Read(reader);
+        var parametersChanged = TitleStyleInputs.Read(this, StyleInputStart, reader, includeFill: false);
+        _visibility.Read(reader);
+        var result = base.Read(reader);
+        if (result && TitleStyleInputs.HasLegacyNickNames(reader))
+        {
+            var styleInput = Params.Input[StyleInputStart - 1];
+            if (styleInput.NickName == "St") styleInput.NickName = "Y";
+            TitleStyleInputs.UpgradeLegacyNickNames(this, StyleInputStart);
+        }
+        if (parametersChanged) Params.OnParametersChanged();
+        else Attributes?.ExpireLayout();
+        return result;
     }
 }
 
@@ -546,6 +657,7 @@ public sealed class OverlayComponent : PreviewDisplayComponent
     private CardSpec[] _originals = [];
     private Theme _menuTheme = Theme.NewComponentDefault;
     private Theme _selectedTheme = Theme.NewComponentDefault;
+    internal Theme SelectedTheme => _selectedTheme;
     public override bool Write(GH_IWriter writer)
     {
         writer.SetString("ConduitPlus.Theme", _menuTheme.Name);

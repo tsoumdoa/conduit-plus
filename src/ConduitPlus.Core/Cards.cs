@@ -17,6 +17,8 @@ public sealed record CardSpec
     public string Title { get; init; } = "";
     public string Subtitle { get; init; } = "";
     public TitleBackground Background { get; init; } = TitleBackground.Plain;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TitleStyle? TitleStyle { get; init; }
     public string? Value { get; init; }
     public string Unit { get; init; } = "";
     public string Text { get; init; } = "";
@@ -94,6 +96,7 @@ public sealed record CardSpec
                     throw new ArgumentException($"{name} must be a #RRGGBB string.");
         }
         if (WiredSlot is { } wired && !Enum.IsDefined(wired)) throw new ArgumentException("Invalid card layout.");
+        TitleStyle?.Validate();
         if (Kind == CardKind.Title)
         {
             if (new[] { Title, Subtitle, Text }.All(string.IsNullOrWhiteSpace) || Keys.Length > 0) throw new ArgumentException("Titles need text and cannot have keys.");
@@ -236,6 +239,8 @@ public sealed record Theme
     /// <summary>Host-resolved ink against the viewport or canvas background, retained for transparent exports.</summary>
     public string PlainTitleInk { get; init; } = TitleMetrics.PlainInk;
     public string? PlainTitleHalo { get; init; }
+    /// <summary>Host background hex colours separated by commas, including gradient corners.</summary>
+    public string? ViewportBackground { get; init; }
     public string TooltipSurface { get; init; } = "#1F2329";
     public string TooltipInk { get; init; } = "#FFFFFF";
     public double TooltipRadius { get; init; } = 4;

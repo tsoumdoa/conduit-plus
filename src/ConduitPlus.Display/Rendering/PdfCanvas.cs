@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Globalization;
 using ConduitPlus.Core;
 using Rhino.DocObjects;
 using Rhino.FileIO;
@@ -10,9 +11,9 @@ internal sealed class PdfCanvas(FilePdf pdf, int page, double x, double y, doubl
 {
     private PdfOpacityGroup? _group;
 
-    internal void PaintGroup(Rect2 bounds, double opacity, Action paint)
+    internal void PaintGroup(Rect2 bounds, double opacity, Action paint, bool isolate = false)
     {
-        if (opacity == 1) { paint(); return; }
+        if (opacity == 1 && !isolate) { paint(); return; }
         // Rhino exposes its PDF document implementation, but FilePdf has no group drawing API.
         var scale = dotsPerCssPixel * 72 / (96 * dpi);
         var group = new PdfOpacityGroup(pdf.PdfDocumentImplementation(), page, scale,
@@ -43,6 +44,15 @@ internal sealed class PdfCanvas(FilePdf pdf, int page, double x, double y, doubl
     {
         if (radius <= 0) { Rect(r, fill); return; }
         FillPolygon(RoundedPath(r, radius), fill);
+    }
+    public void TitleFill(Rect2 r, double radius, string fill)
+    {
+        var color = ColorRgba.Parse(fill);
+        if (color.A == 0) return;
+        if (color.A == 255 || _group is not null) { RoundedRect(r, radius, fill); return; }
+        // FilePdf.DrawPolyline discards fill alpha. Use an isolated form just for
+        // the fill so it composites over the model without fading the lettering.
+        PaintGroup(r, 1, () => RoundedRect(r, radius, fill), isolate: true);
     }
     internal void StrokeRoundedRect(Rect2 r, double radius, string stroke, double width)
     {
@@ -113,17 +123,40 @@ internal sealed class PdfCanvas(FilePdf pdf, int page, double x, double y, doubl
     { for (var i = 1; i < points.Count; i++) Line(points[i - 1], points[i], color, width); }
     public void Text(string text, Point2 topLeft, double size, string color, string font)
     {
-        if (topLeft.X < _clip.X || topLeft.Y < _clip.Y || topLeft.Y + size * 1.2 > _clip.Y + _clip.Height) return;
+        var title = TitleFont.Decode(font);
+        var lineHeight = title is null ? size * 1.2 : MeasureText(text, size, font).Height;
+        if (topLeft.X < _clip.X || topLeft.Y < _clip.Y || topLeft.Y + lineHeight > _clip.Y + _clip.Height) return;
         var available = _clip.X + _clip.Width - topLeft.X;
         if (MeasureText(text, size, font).Width > available)
         {
-            while (text.Length > 0 && MeasureText(text + "…", size, font).Width > available) text = text[..^1];
+            var starts = StringInfo.ParseCombiningCharacters(text);
+            for (var i = starts.Length - 1; i >= 0 && MeasureText(text + "…", size, font).Width > available; i--)
+                text = text[..starts[i]];
             text = MeasureText("…", size, font).Width <= available ? text + "…" : "";
         }
         if (text.Length == 0) return;
-        if (_group is { } group) { group.Text(text, topLeft, size, C(color), GdiCanvas.Family(font)); return; }
+        if (_group is { } group) { group.Text(text, topLeft, size, C(color), font); return; }
+        if (title is not null && (title.Spacing(text, size) != 0 || PdfOpacityGroup.NeedsOutline(text)))
+        {
+            // Use the PDF backend directly for tracked and bidirectional title runs.
+            var scale = dotsPerCssPixel * 72 / (96 * dpi);
+            var tracked = new PdfOpacityGroup(pdf.PdfDocumentImplementation(), page, scale,
+                (x + topLeft.X * dotsPerCssPixel) * 72 / (96 * dpi),
+                (y + topLeft.Y * dotsPerCssPixel) * 72 / (96 * dpi), new(0, 0, available, lineHeight), 1);
+            tracked.Text(text, new(0, 0), size, C(color), font);
+            tracked.Draw();
+            return;
+        }
         var p = P(topLeft);
-        pdf.DrawText(page, text, p.X, p.Y, (float)(size * dotsPerCssPixel * 72 / (96 * dpi)), new global::Rhino.DocObjects.Font(GdiCanvas.Family(font)), C(color), Color.Transparent, 0, 0, TextHorizontalAlignment.Left, TextVerticalAlignment.Top);
+        var face = title is null ? new global::Rhino.DocObjects.Font(GdiCanvas.Family(font)) : StyledFont(title, size);
+        pdf.DrawText(page, text, p.X, p.Y, (float)(size * dotsPerCssPixel * 72 / (96 * dpi)), face, C(color), Color.Transparent, 0, 0, TextHorizontalAlignment.Left, TextVerticalAlignment.Top);
+    }
+    private static global::Rhino.DocObjects.Font StyledFont(TitleFont title, double size)
+    {
+        using var face = GdiCanvas.CreateTitleFont(title, (float)size, GraphicsUnit.Pixel);
+        var weight = face.Bold ? global::Rhino.DocObjects.Font.FontWeight.Bold : global::Rhino.DocObjects.Font.FontWeight.Normal;
+        var style = face.Italic ? global::Rhino.DocObjects.Font.FontStyle.Italic : global::Rhino.DocObjects.Font.FontStyle.Upright;
+        return new global::Rhino.DocObjects.Font(face.Name, weight, style, false, false);
     }
     public void DrawBitmap(Bitmap bitmap, Rect2 r)
     {

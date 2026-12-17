@@ -65,11 +65,39 @@ public class TitleBehaviourTests
         for (var i = 1; i < stack.Length; i++) Assert.Equal(stack[i - 1].Y + stack[i - 1].Height + 8, stack[i].Y, 6);
     }
 
-    [Fact]
-    public void BottomLeftTitleRespectsTheAxesReserve()
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(100, 1)]
+    [InlineData(100, 2)]
+    public void BottomLeftTitleUsesTheMarginAndCardsClearBothTheAxesAndTitleStack(double axes, double dpi)
     {
-        var s = Solve(1600, 900, new LayoutOptions { BottomLeftReserve = 100 }, Owner(1, Title("t", Slot.Bl)));
-        Assert.Equal(900 - 12 - 100, At(s, "t").Y + At(s, "t").Height, 6);
+        var cards = new[] { Title("a", Slot.Bl), Title("b", Slot.Bl), Metric("card", Slot.Bl) };
+        var viewport = new Size2(1600 * dpi, 900 * dpi);
+        var s = ViewportLayout.Solve(new(viewport, dpi, [Owner(1, cards)], TextMetrics.Estimate, new(BottomLeftReserve: axes * dpi)));
+        var bottom = 888 * dpi;
+        Assert.Equal(bottom, At(s, "a").Y + At(s, "a").Height, 6);
+        Assert.Equal(At(s, "a").Y - 8 * dpi, At(s, "b").Y + At(s, "b").Height, 6);
+        Assert.Equal(Math.Min(bottom - axes * dpi, At(s, "b").Y - 8 * dpi), At(s, "card").Y + At(s, "card").Height, 6);
+
+        var resized = ViewportLayout.Reanchor(s, viewport, new(viewport.Width - 100, viewport.Height + 75));
+        Assert.Equal(bottom + 75, At(resized, "a").Y + At(resized, "a").Height, 6);
+    }
+
+    [Fact]
+    public void StyleGeometryChangesLayoutSignatureAndAllStyleChangesReviseTheCard()
+    {
+        var title = Title("title", Slot.Bl);
+        var painted = title with { TitleStyle = new() { Fill = "#102B3680", Title = new() { Colour = "#FFFFFF" } } };
+        var resized = title with { TitleStyle = new() { Title = new() { Size = 34 } } };
+        string Signature(CardSpec card) => ViewportLayout.Signature(new(new(1600, 900), 1, [Owner(1, card)], TextMetrics.Estimate, new()));
+        Assert.Equal(Signature(title), Signature(painted));
+        Assert.NotEqual(Signature(title), Signature(resized));
+
+        var store = new CardStore();
+        var first = Assert.Single(store.Update([title]));
+        var next = Assert.Single(store.Update([painted]));
+        Assert.NotEqual(first.Rev, next.Rev);
+        Assert.Empty(store.Update([painted]));
     }
 
     [Fact]
@@ -85,14 +113,18 @@ public class TitleBehaviourTests
         Assert.True(At(s, "right").Y + At(s, "right").Height <= At(s, "bottom").Y);
     }
 
-    [Fact]
-    public void PortraitFallbackBandsStillClearTitles()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(72)]
+    public void PortraitFallbackBandsClearTheLargerOfAxesAndTitles(double axes)
     {
-        var s = Solve(600, 1200, owners: Owner(1, Title("top", Slot.Tc), Title("bottom", Slot.Bc), Wide("left", Slot.Tl), Wide("right", Slot.Tr)));
+        var s = Solve(600, 1200, new(BottomLeftReserve: axes), Owner(1, Title("top", Slot.Tc), Title("bottom", Slot.Bl), Wide("left", Slot.Tl), Wide("right", Slot.Tr)));
         Assert.Equal(LayoutOrientation.Bands, s.Report.Orientation);
         Assert.Empty(s.Hidden);
         Assert.True(At(s, "top").Y + At(s, "top").Height <= At(s, "left").Y);
-        Assert.True(At(s, "right").Y + At(s, "right").Height <= At(s, "bottom").Y);
+        var bottom = 1200 - 12 * .625;
+        Assert.Equal(bottom, At(s, "bottom").Y + At(s, "bottom").Height, 6);
+        Assert.Equal(Math.Min(bottom - axes, At(s, "bottom").Y - 8 * .625), At(s, "right").Y + At(s, "right").Height, 6);
         Assert.Equal(600 - 12 * .625, At(s, "right").X + At(s, "right").Width);
     }
 

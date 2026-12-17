@@ -90,11 +90,12 @@ public sealed class ConduitPlusPdf : Command
             {
                 if (!visible[i]) continue;
                 var session = sessions[i];
+                var theme = session.Theme with { ViewportBackground = "#FFFFFF" };
                 foreach (var layout in snapshots[i].Layouts)
                 {
                     var spec = session.Cards.Single(c => c.Id == layout.Id);
                     using var canvas = new PdfCanvas(pdf, page, layout.X, layout.Y, snapshots[i].Unit, dpi);
-                    CardPainter.Paint(canvas, BrushPresentation.WithoutHover(spec), session.Theme);
+                    CardPainter.Paint(canvas, BrushPresentation.WithoutHover(spec), theme);
                 }
             }
             var path = Path.Combine(OutputPaths.Captures, "overlay-vector.pdf");

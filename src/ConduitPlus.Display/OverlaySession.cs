@@ -287,7 +287,9 @@ internal sealed partial class OverlaySession : IDisposable
             // keep drawing the existing bitmaps, scaled as they are, and report the failure.
             try
             {
-                _raster.Prepare(e.Display.IsInViewCapture ? Cards.Select(BrushPresentation.WithoutHover).ToArray() : Cards, Theme, scale, force: e.Display.IsInViewCapture || _rasterHasCaptureState);
+                // Transparent captures retain title ink prepared for the source view.
+                var rasterTheme = e.Display.IsInViewCapture ? ResolveTheme() : Theme;
+                _raster.Prepare(e.Display.IsInViewCapture ? Cards.Select(BrushPresentation.WithoutHover).ToArray() : Cards, rasterTheme, scale, force: e.Display.IsInViewCapture || _rasterHasCaptureState);
                 _rasterHasCaptureState = e.Display.IsInViewCapture;
             }
             catch (Exception ex) when (ex is OutOfMemoryException or ArgumentException or System.ComponentModel.Win32Exception or OverflowException)

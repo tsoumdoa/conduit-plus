@@ -22,5 +22,10 @@ public static class CardImageExport
     /// <summary>Theme for the opaque fallback: automatic plain-title ink was chosen for the host background
     /// (viewport/canvas), so re-choose it for the surface it is flattened onto. Explicit title colours are kept.</summary>
     public static Theme OpaqueTheme(Theme theme) =>
-        theme with { PlainTitleInk = TitleMetrics.InkForBackground(Background(theme)), PlainTitleHalo = null };
+        theme with
+        {
+            PlainTitleInk = TitleMetrics.InkForBackground(Background(theme)),
+            PlainTitleHalo = null,
+            ViewportBackground = Background(theme).ToHex()
+        };
 }

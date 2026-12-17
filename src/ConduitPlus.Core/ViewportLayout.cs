@@ -34,6 +34,15 @@ public sealed record ViewportSolution(IReadOnlyList<CardPlacement> Placements, I
 public static class ViewportLayout
 {
     private sealed record Item(LayoutParticipant P, CardSpec C, int Index, Slot Slot);
+    private static object TitleTextGeometry(TitleTextStyle style) =>
+        new { style.Font, style.Weight, style.Italic, style.Size, style.LineHeight, style.Tracking };
+    private static object TitleGeometry(TitleStyle style) =>
+        new
+        {
+            Title = TitleTextGeometry(style.Title), Subtitle = TitleTextGeometry(style.Subtitle),
+            Description = TitleTextGeometry(style.Description), style.Padding, style.SubtitleGap, style.DescriptionGap
+        };
+    private static readonly object DefaultTitleGeometry = TitleGeometry(new());
     public static string Signature(LayoutRequest r) => CardJson.Serialize(new
     {
         r.Viewport, r.Dpi, r.Options,
@@ -41,6 +50,9 @@ public static class ViewportLayout
         {
             p.Owner, p.Size, p.Theme.FontSize, p.Theme.RowHeight, p.Theme.Padding, p.Theme.Font,
             Cards = p.Cards.Zip(SlotLayout.ResolveAll(p.Cards), (c, slot) => (c, slot)).Select((x, i) => (x.c, x.slot, i)).Select(x => new { x.c.Id, x.c.Kind, x.c.Width, Index = x.i, Slot = x.slot, x.c.Title, x.c.Subtitle, x.c.Background, x.c.Text, x.c.Value, x.c.Unit, Rows = x.c.Rows.Length, Values = x.c.Values.Length, Colors = x.c.Colors.Length, Labels = x.c.Labels.Length, HasMin = x.c.Min.HasValue, x.c.MaxRows,
+                TitleGeometry = x.c.Kind == CardKind.Title
+                    ? x.c.TitleStyle is { } style ? TitleGeometry(style) : DefaultTitleGeometry
+                    : null,
                 LegendLabels = x.c.Kind == CardKind.Legend && !x.c.Min.HasValue ? x.c.Labels : null,
                 LegendValues = x.c.Kind == CardKind.Legend && !x.c.Min.HasValue ? x.c.ValueLabels : null,
                 LegendThresholds = x.c.Thresholds,
@@ -132,9 +144,10 @@ public static class ViewportLayout
                 Slot[] slots = rail == 0 ? [Slot.Tl, Slot.Lc, Slot.Bl] : [Slot.Tr, Slot.Rc, Slot.Br];
                 var ordered = slots.SelectMany(s => items.Where(x => x.C.Kind != CardKind.Title && x.Slot == s)).Where(x => !hidden.Contains(x)).ToArray();
                 var groups = new List<List<Item>>();
-                // Keep the bottom-left corner clear (Rhino's world axes icon): the left rail, or the bottom band, ends above it.
-                var bottom = margin + ((bands ? rail == 1 : rail == 0) ? o.BottomLeftReserve : 0);
-                bottom += bands ? bottomBand : Zone(rail == 0 ? Slot.Bl : Slot.Br);
+                // Titles may overlap the axes. Cards clear the larger of the axes and title reserves.
+                var axesReserve = (bands ? rail == 1 : rail == 0) ? o.BottomLeftReserve : 0;
+                var titleReserve = bands ? bottomBand : Zone(rail == 0 ? Slot.Bl : Slot.Br);
+                var bottom = margin + Math.Max(axesReserve, titleReserve);
                 if (rail == 1 && reserve) bottom += o.ChipReserve * u + gap;
                 var railTop = top + (bands ? topBand : Zone(rail == 0 ? Slot.Tl : Slot.Tr));
                 var capacity = bands ? r.Viewport.Width - 2 * margin : r.Viewport.Height - railTop - bottom;
@@ -193,7 +206,7 @@ public static class ViewportLayout
                 var upper = zone is Slot.Tl or Slot.Tc or Slot.Tr;
                 var left = zone is Slot.Tl or Slot.Bl;
                 var middle = zone is Slot.Tc or Slot.Bc;
-                var bottomEdge = r.Viewport.Height - margin - (zone == Slot.Bl ? o.BottomLeftReserve : zone == Slot.Br && reserve ? o.ChipReserve * u + gap : 0);
+                var bottomEdge = r.Viewport.Height - margin - (zone == Slot.Br && reserve ? o.ChipReserve * u + gap : 0);
                 var cursor = upper ? top : bottomEdge;
                 foreach (var x in stack)
                 {

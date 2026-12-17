@@ -1,8 +1,21 @@
 namespace ConduitPlus.Core;
 
-public sealed record TitleLayout(string[] Title, string[] Subtitle, string[] Description, double ContentWidth, Size2 Size);
+public sealed record TitleLayout(string[] Title, string[] Subtitle, string[] Description, double ContentWidth, Size2 Size)
+{
+    public IReadOnlyList<TitleBlockLayout> Blocks { get; init; } = [];
+    public double Padding { get; init; }
+}
+
+public sealed record TitleLineLayout(string Text, double Width, Point2 Origin);
+public sealed record TitleBlockLayout(IReadOnlyList<TitleLineLayout> Lines, string Font, double FontSize,
+    double LineHeight, double MinimumLineHeight, string Ink, string? Halo, bool LowContrast);
+
 public static class TitleMetrics
 {
+    private static readonly (double Size, double LineHeight, TitleWeight Weight)[] Defaults =
+        [(26, 32, TitleWeight.Semibold), (14, 20, TitleWeight.Regular), (12, 18, TitleWeight.Regular)];
+    private static readonly Point2[] HaloOffsets =
+        [new(-.6, 0), new(.6, 0), new(0, -.6), new(0, .6), new(-.4, -.4), new(.4, -.4), new(-.4, .4), new(.4, .4)];
     /// <summary>Inset of plain title text from its slot edge, in design units.</summary>
     public const double PlainPadding = 4;
     /// <summary>Text colour of a plain Title with no Colour set.</summary>
@@ -38,59 +51,136 @@ public static class TitleMetrics
     }
     public static TitleLayout Layout(CardSpec c, Theme t, Func<string, double, string, Size2> measure)
     {
-        var padding = c.Background == TitleBackground.Plain ? PlainPadding : t.Padding;
+        var style = c.TitleStyle ?? new TitleStyle();
         var max = c.Form.Width ?? 400;
+        var padding = Math.Min(max / 2, style.Padding ?? (c.Background == TitleBackground.Plain ? PlainPadding : t.Padding));
         var width = Math.Max(0, max - 2 * padding);
-        string[] Block(string text, double fontSize, string font, int count)
+        var alignment = style.Alignment ?? c.WiredSlot switch
         {
-            if (string.IsNullOrWhiteSpace(text) || count <= 0) return [];
-            return TextMetrics.Layout(new CardSpec { Id = c.Id, Kind = CardKind.Text, Text = text, Width = width + 2 * padding },
-                t with { Padding = padding, FontSize = fontSize, Font = font }, measure, count).Lines;
+            Slot.Tc or Slot.Bc => TitleAlignment.Centre,
+            Slot.Tr or Slot.Br => TitleAlignment.Right,
+            _ => TitleAlignment.Left
+        };
+        var backgrounds = TextBackgrounds(c, t);
+        var automatic = style.Fill is null ? null : ChooseInk(backgrounds, ColorRgba.Parse(t.Surface));
+        var blocks = new[]
+        {
+            Measure(c.Title, style.Title, 0, c.Form.TitleLines ?? 2),
+            Measure(c.Subtitle, style.Subtitle, 1, c.Form.DropSubtitle ? 0 : 2),
+            Measure(c.Text, style.Description, 2, c.Form.DescriptionLines ?? 4)
+        };
+        var widest = blocks.SelectMany(b => b.Lines).Select(line => line.Width).DefaultIfEmpty().Max();
+        var contentWidth = Math.Min(width, widest);
+        double[] gaps = [0, style.SubtitleGap ?? 2, style.DescriptionGap ?? 4];
+        var y = padding;
+        var hasText = false;
+        for (var i = 0; i < blocks.Length; i++)
+        {
+            var block = blocks[i];
+            if (block.Lines.Count == 0) continue;
+            if (hasText) y += gaps[i];
+            hasText = true;
+            var positioned = new TitleLineLayout[block.Lines.Count];
+            for (var j = 0; j < positioned.Length; j++)
+            {
+                var line = block.Lines[j];
+                var extra = contentWidth - line.Width;
+                var x = padding + (alignment switch
+                {
+                    TitleAlignment.Centre => extra / 2,
+                    TitleAlignment.Right => extra,
+                    _ => 0
+                });
+                positioned[j] = line with { Origin = new(x, y) };
+                y += block.LineHeight;
+            }
+            blocks[i] = block with { Lines = positioned };
         }
-        var title = Block(c.Title, 26, t.Font + " Semibold", c.Form.TitleLines ?? 2);
-        var subtitle = Block(c.Subtitle, 14, t.Font, c.Form.DropSubtitle ? 0 : 2);
-        var description = Block(c.Text, 12, t.Font, c.Form.DescriptionLines ?? 4);
-        var widest = title.Select(s => measure(s, 26, t.Font + " Semibold").Width)
-            .Concat(subtitle.Select(s => measure(s, 14, t.Font).Width))
-            .Concat(description.Select(s => measure(s, 12, t.Font).Width)).DefaultIfEmpty().Max();
-        var height = 2 * padding + title.Length * 32 + subtitle.Length * 20 + description.Length * 18
-            + (title.Length > 0 && subtitle.Length > 0 ? 2 : 0)
-            + (description.Length > 0 && title.Length + subtitle.Length > 0 ? 4 : 0);
-        return new(title, subtitle, description, Math.Min(width, widest), new(Math.Min(max, widest + 2 * padding), height));
+        string[] Lines(int index) => blocks[index].Lines.Select(line => line.Text).ToArray();
+        return new(Lines(0), Lines(1), Lines(2), contentWidth, new(contentWidth + 2 * padding, y + padding))
+        {
+            Padding = padding,
+            Blocks = blocks
+        };
+
+        TitleBlockLayout Measure(string text, TitleTextStyle block, int index, int cap)
+        {
+            var (font, fontSize, height, minimum) = Typography(block, t, index, measure);
+            var explicitInk = block.Colour ?? c.Colors.FirstOrDefault();
+            var ink = explicitInk ?? automatic?.Ink ??
+                (c.Background == TitleBackground.Card ? (index == 2 ? t.Muted : t.Ink) : t.PlainTitleInk);
+            var halo = explicitInk is not null ? null : automatic is not null ? automatic.Halo
+                : c.Background == TitleBackground.Plain ? t.PlainTitleHalo : null;
+            double MeasureWidth(string line) => measure(line, fontSize, font).Width;
+            var lines = string.IsNullOrWhiteSpace(text) ? [] :
+                TextMetrics.Wrap(text, width, MeasureWidth, cap).Select(line => new TitleLineLayout(line, MeasureWidth(line), default)).ToArray();
+            return new(lines, font, fontSize, height, minimum, ink, halo,
+                explicitInk is not null && Contrast(ColorRgba.Parse(explicitInk), backgrounds) < 4.5);
+        }
     }
+
+    public static double MinimumLineHeight(TitleTextStyle style, Theme theme, int blockIndex) =>
+        Typography(style, theme, blockIndex, TextMetrics.Measurer).Minimum;
+
+    private static (string Font, double Size, double LineHeight, double Minimum) Typography(TitleTextStyle style,
+        Theme theme, int index, Func<string, double, string, Size2> measure)
+    {
+        var defaults = Defaults[index];
+        var size = style.Size ?? defaults.Size;
+        var customized = style.Font is not null || style.Weight is not null || style.Italic == true ||
+            style.Size is not null || style.LineHeight is not null || style.Tracking is not (null or 0);
+        var font = customized
+            ? TitleFont.Encode(style.Font ?? theme.Font, style.Weight ?? defaults.Weight, style.Italic ?? false, style.Tracking ?? 0)
+            : index == 0 ? theme.Font + " Semibold" : theme.Font;
+        var minimum = Math.Ceiling(measure("Mg", size, font).Height);
+        var auto = defaults.LineHeight * size / defaults.Size;
+        return (font, size, customized ? Math.Max(style.LineHeight ?? auto, minimum) : defaults.LineHeight, minimum);
+    }
+
+    private static ColorRgba[] TextBackgrounds(CardSpec card, Theme theme)
+    {
+        var host = (theme.ViewportBackground ?? (theme.PlainTitleInk == "#FFFFFF" ? "#000000" : "#FFFFFF"))
+            .Split(',').Select(ColorRgba.Parse).ToArray();
+        var fill = card.TitleStyle?.Fill ?? (card.Background == TitleBackground.Card ? theme.Surface : null);
+        if (fill is null) return host;
+        var colour = ColorRgba.Parse(fill);
+        return host.Select(background => colour.Over(background, colour.A)).ToArray();
+    }
+
+    private static double Contrast(ColorRgba ink, IReadOnlyList<ColorRgba> backgrounds)
+    {
+        var a = Luminance(ink);
+        var min = backgrounds.Min(Luminance);
+        var max = backgrounds.Max(Luminance);
+        var b = Math.Clamp(a, min, max);
+        return (Math.Max(a, b) + .05) / (Math.Min(a, b) + .05);
+    }
+
     public static void Paint(ICanvas2D canvas, CardSpec c, Theme t)
     {
         var layout = Layout(c, t, TextMetrics.Measurer);
         var size = layout.Size;
-        if (c.Background == TitleBackground.Card) ThemePainter.Shadow(canvas, size, t);
+        var fill = c.TitleStyle?.Fill;
+        var themedCard = fill is null && c.Background == TitleBackground.Card;
+        if (themedCard) ThemePainter.Shadow(canvas, size, t);
         using var clip = canvas.Clip(new(0, 0, size.Width, size.Height));
-        if (c.Background == TitleBackground.Card)
+        if (themedCard)
         {
             canvas.RoundedRect(new(0, 0, size.Width, size.Height), t.Radius, t.Surface);
             ThemePainter.Border(canvas, size, t);
         }
-        var padding = c.Background == TitleBackground.Plain ? PlainPadding : t.Padding;
-        var y = padding;
-        void Block(string[] lines, double fontSize, double lineHeight, string font, string color)
+        else if (fill is not null && ColorRgba.Parse(fill).A > 0)
+            canvas.TitleFill(new(0, 0, size.Width, size.Height), t.Radius, fill);
+        foreach (var block in layout.Blocks)
         {
-            foreach (var line in lines)
+            foreach (var line in block.Lines)
             {
-                var w = canvas.MeasureText(line, fontSize, font).Width;
-                var x = c.WiredSlot switch { Slot.Tc or Slot.Bc => (size.Width - w) / 2, Slot.Tr or Slot.Br => size.Width - padding - w, _ => padding };
-                using var lineClip = canvas.Clip(new(padding - 1, y - 1, layout.ContentWidth + 2, lineHeight + 2));
-                if (c.Background == TitleBackground.Plain && c.Colors.Length == 0 && t.PlainTitleHalo is { } halo)
-                    foreach (var offset in new Point2[] { new(-.6, 0), new(.6, 0), new(0, -.6), new(0, .6), new(-.4, -.4), new(.4, -.4), new(-.4, .4), new(.4, .4) })
-                        canvas.Text(line, new(x + offset.X, y + offset.Y), fontSize, halo, font);
-                canvas.Text(line, new(x, y), fontSize, color, font);
-                y += lineHeight;
+                using var lineClip = canvas.Clip(new(layout.Padding - 1, line.Origin.Y - 1, layout.ContentWidth + 2, block.LineHeight + 2));
+                if (block.Halo is { } halo)
+                    foreach (var offset in HaloOffsets)
+                        canvas.Text(line.Text, new(line.Origin.X + offset.X, line.Origin.Y + offset.Y), block.FontSize, halo, block.Font);
+                canvas.Text(line.Text, line.Origin, block.FontSize, block.Ink, block.Font);
             }
         }
-        // Explicit Colour wins; plain text follows its host background independently of the card palette.
-        var ink = c.Colors.FirstOrDefault() ?? (c.Background == TitleBackground.Card ? t.Ink : t.PlainTitleInk);
-        Block(layout.Title, 26, 32, t.Font + " Semibold", ink);
-        if (layout.Title.Length > 0 && layout.Subtitle.Length > 0) y += 2;
-        Block(layout.Subtitle, 14, 20, t.Font, ink);
-        if (layout.Description.Length > 0 && layout.Title.Length + layout.Subtitle.Length > 0) y += 4;
-        Block(layout.Description, 12, 18, t.Font, c.Colors.Length == 0 && c.Background == TitleBackground.Card ? t.Muted : ink);
     }
 }

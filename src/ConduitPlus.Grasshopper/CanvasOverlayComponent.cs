@@ -32,8 +32,13 @@ public sealed class CanvasOverlayComponent : PreviewDisplayComponent, ICanvasOve
     {
         get
         {
-            var background = global::Grasshopper.GUI.Canvas.GH_Skin.canvas_back;
-            return RhinoTheme.Resolve(_selectedTheme) with { PlainTitleInk = TitleMetrics.InkForBackground(new(background.R, background.G, background.B)) };
+            var skin = global::Grasshopper.GUI.Canvas.GH_Skin.canvas_back;
+            var background = new ColorRgba(skin.R, skin.G, skin.B);
+            return RhinoTheme.Resolve(_selectedTheme) with
+            {
+                PlainTitleInk = TitleMetrics.InkForBackground(background),
+                ViewportBackground = background.ToHex()
+            };
         }
     }
     private bool ThemeInputSet => Params.Input[1] is Param_TextOption { HasValue: true };
