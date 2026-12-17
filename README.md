@@ -192,11 +192,22 @@ overlap. Other cards still clear the icon.
 
 ### Styling a Title
 
-Use the original Title, Subtitle and Description inputs for text. To adjust a setting
-on the Grasshopper canvas, right-click **Title → Style inputs** and expose just that
-input. For example, choose **Description → Line height** and connect a number slider.
-Expose **Description gap** separately to adjust the space above the paragraph.
-Disconnect a wire before hiding its input.
+New Titles show **T** (Title), **S** (Subtitle), **D** (Description) and **P**
+(Position). Right-click **Title → Inputs** to show or hide individual ports,
+including **B** (Background), **C** (Colour), **F** (Fill) and **Y** (Style).
+Existing definitions keep their visible ports. Hover over a port for its full name.
+
+Right-click **Title → Style inputs** to add a specific override. For example,
+connect a slider to **Description → Line height** (**H**) and another to
+**Description gap** (**G**) to control the space above the paragraph. If more
+than one block has a line height input, the labels include the block initial,
+such as **SH** for Subtitle and **DH** for Description.
+
+Use **Inputs → Hide unwired inputs** to keep only connected ports on the canvas.
+Hidden values still apply. **Show all inputs** restores the standard ports and
+any style inputs you have added. On **Title Style**, both commands are under
+**Style inputs**. Disconnect a wire before hiding its port. Visibility changes
+support Undo and are saved with the definition.
 
 Right-click **Title → Appearance → Presets** to try **Paper**, **Ink**, **Print** or
 **Plain**. The Appearance menu also sets individual properties without adding wires.
@@ -217,12 +228,13 @@ are 26/32, 14/20 and 12/18 for size/line height, with gaps of 2 and 4. Explicit
 line breaks, wrapping and the existing limits of two, two and four lines still apply.
 The viewport can shorten blocks further when space runs out.
 
-For a quick colour change, connect a **Colour Swatch** to **Fill**. Its alpha sets
+For a quick colour change, enable **Inputs → Fill** and connect a **Colour Swatch**. Its alpha sets
 background opacity. A direct Fill overrides any style fill.
 
-For several titles, add **Title Style** from **Conduit+ → Cards**. Connect its output
-to each Title's **Style** input. Right-click **Title Style → Style inputs → Title → Size**
-and wire a number slider to change all their heading sizes together. A setting exposed
+For several titles, add **Title Style** from **Conduit+ → Cards**. Enable
+**Inputs → Style** on each Title and connect the shared output. Right-click
+**Title Style → Style inputs → Title → Size** and wire a number slider to **Z**
+to change all their heading sizes together. A setting exposed
 on an individual Title overrides that shared value when supplied. Each Title keeps
 its own text and position. Disconnect Style to restore local settings.
 

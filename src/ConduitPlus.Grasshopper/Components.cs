@@ -237,8 +237,9 @@ public sealed class LineComponent : CardComponent
 
 public sealed class TitleComponent : CardComponent
 {
-    private TitleStyle _style = new();
     private const int StyleInputStart = 8;
+    private readonly TitleInputVisibility _visibility = new(compactTitle: true);
+    private TitleStyle _style = new();
     private CardSpec? _firstResult;
     private bool _firstShared;
     private bool _firstFill;
@@ -246,6 +247,7 @@ public sealed class TitleComponent : CardComponent
     public TitleComponent() : base("Title", "Title", "Viewport title, subtitle and description") { }
     public override Guid ComponentGuid => new("c40c6535-a998-498b-bb34-0070ff874646");
     protected override ComponentIcon IconKind => ComponentIcon.Title;
+    public override void CreateAttributes() => m_attributes = _visibility.CreateAttributes(this);
     protected override void RegisterInputParams(GH_InputParamManager p)
     {
         p.AddTextParameter("Title", "T", "Title", GH_ParamAccess.item, "Title");
@@ -255,7 +257,7 @@ public sealed class TitleComponent : CardComponent
         p.AddParameter(new Param_TextOption { Options = new InputOption[] { new("Plain", "Plain"), new("Card", "Card") } }, "Background", "B", "Plain or Card", GH_ParamAccess.item);
         p.AddColourParameter("Colour", "C", "Shared ink for blocks without their own colour. Leave unset for automatic ink.", GH_ParamAccess.item);
         p.AddColourParameter("Fill", "F", "Background colour and opacity. Overrides the Title Style fill.", GH_ParamAccess.item);
-        p.AddGenericParameter("Style", "St", "Reusable appearance from a Title Style component. Overrides local appearance.", GH_ParamAccess.item);
+        p.AddGenericParameter("Style", "Y", "Reusable appearance from a Title Style component. Overrides local appearance.", GH_ParamAccess.item);
         for (var i = 0; i < 8; i++) p[i].Optional = true;
     }
 
@@ -324,7 +326,10 @@ public sealed class TitleComponent : CardComponent
             style => ApplyLocalStyle(TitleStyleInputs.RestoreLocked(style, _style, locked)), locked,
             first is null ? null : style => TitleMetrics.Layout(first with { TitleStyle = style },
                 FindDisplayTheme(), TextMetrics.Measurer));
-        TitleStyleInputs.AppendInputMenu(this, menu, StyleInputStart, includeFill: false);
+        var inputs = new ToolStripMenuItem("Inputs");
+        menu.Items.Add(inputs);
+        _visibility.AppendMenu(this, inputs.DropDown, StyleInputStart);
+        TitleStyleInputs.AppendInputMenu(this, menu, StyleInputStart, includeFill: false, _visibility);
     }
 
     internal void ApplyLocalStyle(TitleStyle style)
@@ -336,7 +341,7 @@ public sealed class TitleComponent : CardComponent
     }
 
     internal void SetInputExposed(string key, bool exposed) =>
-        TitleStyleInputs.SetInputExposed(this, StyleInputStart, key, exposed);
+        TitleStyleInputs.SetInputExposed(this, StyleInputStart, key, exposed, _visibility);
 
     private Theme FindDisplayTheme()
     {
@@ -355,14 +360,25 @@ public sealed class TitleComponent : CardComponent
     {
         TitleStyleArchive.Write(writer, _style);
         TitleStyleInputs.Write(this, StyleInputStart, writer);
+        _visibility.Write(writer);
         return base.Write(writer);
     }
 
     public override bool Read(GH_IReader reader)
     {
         _style = TitleStyleArchive.Read(reader);
-        TitleStyleInputs.Read(this, StyleInputStart, reader, includeFill: false);
-        return base.Read(reader);
+        var parametersChanged = TitleStyleInputs.Read(this, StyleInputStart, reader, includeFill: false);
+        _visibility.Read(reader);
+        var result = base.Read(reader);
+        if (result && TitleStyleInputs.HasLegacyNickNames(reader))
+        {
+            var styleInput = Params.Input[StyleInputStart - 1];
+            if (styleInput.NickName == "St") styleInput.NickName = "Y";
+            TitleStyleInputs.UpgradeLegacyNickNames(this, StyleInputStart);
+        }
+        if (parametersChanged) Params.OnParametersChanged();
+        else Attributes?.ExpireLayout();
+        return result;
     }
 }
 
