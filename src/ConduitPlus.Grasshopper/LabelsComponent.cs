@@ -9,7 +9,8 @@ using Rhino.Geometry;
 
 namespace ConduitPlus.Grasshopper;
 
-public sealed class LabelsComponent() : GH_Component("Labels", "Labels", "Describe viewport labels for an Overlay", "Conduit+", "Display"), IGH_BakeAwareObject
+public sealed class LabelsComponent() : ConduitComponent("Labels", "Labels", "Describe viewport labels for an Overlay", "Conduit+", "Display",
+    "Short text", "Colours", "Priority"), IGH_BakeAwareObject
 {
     private readonly List<LabelAnchor> _anchors = [];
     private Bitmap? _icon;

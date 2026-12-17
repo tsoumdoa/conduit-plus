@@ -6,11 +6,11 @@ using ConduitPlus.Platform;
 using ConduitPlus.Rendering;
 using Grasshopper.GUI;
 using Grasshopper.GUI.Canvas;
-using Grasshopper.Kernel.Attributes;
 
 namespace ConduitPlus.Grasshopper;
 
-internal sealed class CanvasCardAttributes(CanvasCardComponent component) : GH_ComponentAttributes(component), ICanvasRasterOwner
+internal sealed class CanvasCardAttributes(CanvasCardComponent component)
+    : InputVisibility.ComponentAttributes(component, component.InputVisibility), ICanvasRasterOwner
 {
     public object? RasterDocument => Component.OnPingDocument();
     public string RasterOwner => "inline:" + Component.InstanceGuid.ToString("N");
@@ -50,9 +50,9 @@ internal sealed class CanvasCardAttributes(CanvasCardComponent component) : GH_C
         _strip = new(Pivot.X, Pivot.Y, (float)size.Width + 8, 26);
         _body = new(Pivot.X + 4, Pivot.Y + 26, (float)size.Width, (float)size.Height);
         m_innerBounds = _strip;
-        LayoutInputParams(Component, _strip);
-        LayoutOutputParams(Component, _strip);
-        Bounds = LayoutBounds(Component, new RectangleF(_strip.X, _strip.Y, _strip.Width, _strip.Height + _body.Height + 4));
+        UpdateVisibleInputs();
+        LayoutParameters(_strip);
+        Bounds = BoundsWithParameters(new RectangleF(_strip.X, _strip.Y, _strip.Width, _strip.Height + _body.Height + 4));
     }
     internal void RequestDisplay()
     {
@@ -136,14 +136,15 @@ internal sealed class CanvasCardAttributes(CanvasCardComponent component) : GH_C
             var palette = GH_CapsuleRenderEngine.GetImpliedPalette(Component);
             var style = GH_CapsuleRenderEngine.GetImpliedStyle(palette, Selected, Disabled, false);
             var exportSize = Disabled ? Frame?.Key.Size ?? Component.BodySize : Component.BodySize;
-            var paintBounds = export ? LayoutBounds(Component, new RectangleF(_strip.X, _strip.Y, (float)exportSize.Width + 8, (float)exportSize.Height + 30)) : Bounds;
+            var paintBounds = export
+                ? BoundsWithParameters(new RectangleF(_strip.X, _strip.Y, (float)exportSize.Width + 8, (float)exportSize.Height + 30))
+                : Bounds;
             using (var capsule = GH_Capsule.CreateCapsule(paintBounds, palette))
             {
-                foreach (var input in Component.Params.Input) capsule.AddInputGrip(input.Attributes.InputGrip.Y);
-                foreach (var output in Component.Params.Output) capsule.AddOutputGrip(output.Attributes.OutputGrip.Y);
+                AddVisibleGrips(capsule);
                 capsule.Render(graphics, style);
             }
-            RenderComponentParameters(canvas, graphics, Component, style);
+            RenderVisibleParameters(canvas, graphics, style);
             using (var font = new Font(GdiCanvas.Family("Segoe UI"), 12, FontStyle.Regular, GraphicsUnit.Pixel))
             using (var brush = new SolidBrush(style.Text))
                 graphics.DrawString(Disabled ? "Canvas Card · Disabled" : "Canvas Card", font, brush, _strip.X + 8, _strip.Y + 5);

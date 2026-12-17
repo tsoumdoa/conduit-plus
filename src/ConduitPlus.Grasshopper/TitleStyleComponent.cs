@@ -80,7 +80,7 @@ internal static class TitleStyleInputs
     }
 
     public static void AppendInputMenu(GH_Component component, ToolStripDropDown menu, int start, bool includeFill,
-        TitleInputVisibility visibility)
+        InputVisibility visibility)
     {
         var inputs = new ToolStripMenuItem("Style inputs");
         menu.Items.Add(inputs);
@@ -118,7 +118,7 @@ internal static class TitleStyleInputs
     }
 
     public static void SetInputExposed(GH_Component component, int start, string key, bool exposed,
-        TitleInputVisibility visibility)
+        InputVisibility visibility)
     {
         var setting = Settings.First(s => s.Key == key);
         if (component.Params.Input.Take(start).Any(p => p.Name == setting.Name)) return;
@@ -236,7 +236,7 @@ internal static class TitleStyleInputs
 
 public sealed class TitleStyleComponent : GH_Component
 {
-    private readonly TitleInputVisibility _visibility = new();
+    private readonly InputVisibility _visibility = new();
     private TitleStyle _style = new();
     private TitleStyle? _firstResult;
     private Bitmap? _icon;

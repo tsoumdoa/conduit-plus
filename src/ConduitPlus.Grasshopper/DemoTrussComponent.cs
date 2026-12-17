@@ -8,7 +8,7 @@ using Rhino.Geometry;
 
 namespace ConduitPlus.Grasshopper;
 
-public sealed class DemoTrussComponent : GH_Component
+public sealed class DemoTrussComponent : ConduitComponent
 {
     private Bitmap? _icon;
     public DemoTrussComponent() : base("Demo Truss", "Truss", "Illustrative truss dashboard data only — NOT structural analysis or design verification. Fixed fictitious capacities and stiffness.", "Conduit+", "Examples") { }
@@ -30,10 +30,10 @@ public sealed class DemoTrussComponent : GH_Component
         p.AddNumberParameter("Deflection", "D", "Illustrative downward deflection at panel points, mm", GH_ParamAccess.list);
         p.AddNumberParameter("Mass", "T", "Illustrative mass, tonnes", GH_ParamAccess.item);
         p.AddTextParameter("Rows", "R", "One branch per member: Member, Type, Util., Length (m)", GH_ParamAccess.tree);
-        p.AddNumberParameter("Max utilisation", "MU", "Maximum illustrative ratio", GH_ParamAccess.item);
+        p.AddNumberParameter("Max utilisation", "X", "Maximum illustrative ratio", GH_ParamAccess.item);
         p.AddNumberParameter("Max deflection", "MD", "Maximum sampled deflection, mm", GH_ParamAccess.item);
         p.AddTextParameter("Members passing", "P", "Passing / total at ratio <= 1", GH_ParamAccess.item);
-        p.AddTextParameter("Stations", "X", "Panel point positions along span, m", GH_ParamAccess.list);
+        p.AddTextParameter("Stations", "S", "Panel point positions along span, m", GH_ParamAccess.list);
     }
     protected override void SolveInstance(IGH_DataAccess da)
     {

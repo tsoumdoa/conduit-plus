@@ -30,8 +30,12 @@ internal static class TableHostChecks
             p.ExpireSolution(false);
         }
         var table = Add(new TableComponent()); Text(table, 0, "Room", "Area"); Solve(table);
-        Check(table.Params.Input.Count == 9 && table.Params.Input[7].Name == "Columns" && table.Params.Input[7].NickName == "Co" &&
-            table.Params.Input[7].Access == GH_ParamAccess.tree && table.Params.Input[8].Name == "Decimals" && table.Params.Input[8].NickName == "D", "Table appended input contract.");
+        Check(table.Params.Input.Count == 10 &&
+            table.Params.Input[5] is Param_Integer { Name: "Visible rows", NickName: "N", Access: GH_ParamAccess.item } &&
+            table.Params.Input[7] is Param_String { Name: "Columns", NickName: "O", Access: GH_ParamAccess.tree, Optional: true } &&
+            table.Params.Input[8] is Param_Integer { Name: "Decimals", NickName: "D", Access: GH_ParamAccess.item, Optional: true } &&
+            table.Params.Input[9] is Param_Colour { Name: "Colours", NickName: "C", Access: GH_ParamAccess.list, Optional: true, DataMapping: GH_DataMapping.Flatten },
+            "Table indexed input contract.");
         Check(table.Params.Input[1].Optional && Has(table, GH_RuntimeMessageLevel.Warning, "Set Rows or Columns."), "Optional Rows / neither warning.");
         // Appending branches out of order must still follow GH path order.
         var columns = (Param_String)table.Params.Input[7];
@@ -42,8 +46,11 @@ internal static class TableHostChecks
         ((Param_Integer)table.Params.Input[8]).PersistentData.Append(new GH_Integer(2)); table.Params.Input[8].ExpireSolution(false);
         Text(table, 3, "Stored table"); Solve(table);
         Check(Card(table).Decimals == 2 && Card(table).Rows[0].Cells[1] == "1.234", "Decimals preserves raw data.");
+        columns.NickName = "Co";
         var saved = new GH_Archive(); var chunk = saved.CreateTopLevelNode("Table"); table.Write(chunk);
+        chunk.RemoveItem("HiddenInputs");
         var restored = Add(new TableComponent()); restored.Read((GH_IReader)chunk); Solve(restored);
+        Check(restored.Params.Input[7].NickName == "O", "Table restores the stock Columns alias.");
         Check(restored.Params.Input[1].Optional && Card(restored).Decimals == 2 && Card(restored).Title == "Stored table" && Card(restored).Rows[0].Key == "Office", "New Table persistent Columns/Decimals roundtrip.");
         Check(saved.Messages is null || !saved.Messages.Any(m => m.Type == GH_Message_Type.error), "New Table archive clean.");
         Tree(table, 1, Array.Empty<string>()); Solve(table);
@@ -81,12 +88,17 @@ internal static class TableHostChecks
         ((Param_Integer)old.Params.Input[5]).PersistentData.Clear(); ((Param_Integer)old.Params.Input[5]).PersistentData.Append(new GH_Integer(3));
         ((Param_Number)old.Params.Input[6]).PersistentData.Clear(); ((Param_Number)old.Params.Input[6]).PersistentData.Append(new GH_Number(512));
         old.Params.Input[1].Optional = false;
-        old.Params.UnregisterInputParameter(old.Params.Input[8], false); old.Params.UnregisterInputParameter(old.Params.Input[7], false);
+        while (old.Params.Input.Count > 7) old.Params.UnregisterInputParameter(old.Params.Input[^1], false);
         var legacyArchive = new GH_Archive(); var legacyChunk = legacyArchive.CreateTopLevelNode("LegacyTable"); old.Write(legacyChunk);
+        legacyChunk.RemoveItem("HiddenInputs");
         gh.RemoveObject(old, false);
         var legacy = Add(new TableComponent()); legacy.Read((GH_IReader)legacyChunk); Solve(legacy);
         var legacyCard = Card(legacy);
-        Check(legacy.Params.Input.Count == 9 && legacy.Params.Input[1].Optional && legacyCard.Decimals is null, "Legacy Table restores optional Rows and unset appended inputs.");
+        Check(legacy.Params.Input.Count == 10 && legacy.Params.Input[1].Optional &&
+            legacy.Params.Input[7] is Param_String { NickName: "O", Optional: true, PersistentData.DataCount: 0 } &&
+            legacy.Params.Input[8] is Param_Integer { Optional: true, PersistentData.DataCount: 0 } &&
+            legacy.Params.Input[9] is Param_Colour { Optional: true, PersistentData.DataCount: 0 } &&
+            legacyCard.Decimals is null && legacyCard.Colors.Length == 0, "Legacy Table restores optional Rows and unset appended inputs.");
         Check(legacyCard.Title == "Legacy title" && legacyCard.WiredSlot == Slot.Br && legacyCard.Width == 512 && legacyCard.MaxRows == 3 &&
             legacyCard.Rows.Select(r => r.Key).SequenceEqual(new[] { "saved-a", "saved-b" }) && legacyCard.Rows[0].Cells[1] == "1.234", "Legacy Table preserves all persistent values.");
         var resaved = new GH_Archive(); var resavedChunk = resaved.CreateTopLevelNode("ResavedTable"); legacy.Write(resavedChunk);

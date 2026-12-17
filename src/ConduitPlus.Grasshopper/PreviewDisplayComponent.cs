@@ -3,8 +3,8 @@ using Grasshopper.Kernel;
 namespace ConduitPlus.Grasshopper;
 
 /// <summary>Standard GH preview controls for displays with no geometry outputs.</summary>
-public abstract class PreviewDisplayComponent(string name, string nickname, string description)
-    : GH_Component(name, nickname, description, "Conduit+", "Display"), IGH_PreviewObject
+public abstract class PreviewDisplayComponent(string name, string nickname, string description, params string[] hiddenInputs)
+    : ConduitComponent(name, nickname, description, "Conduit+", "Display", hiddenInputs), IGH_PreviewObject
 {
     public override bool IsPreviewCapable => true;
 

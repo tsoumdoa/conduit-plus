@@ -42,9 +42,21 @@ internal static class GroupInputChecks
         var max = Add(new Param_Number()); max.PersistentData.Append(new GH_Number(1));
         legend.Params.Input[2].AddSource(min); legend.Params.Input[3].AddSource(max); legend.Params.Input[8].AddSource(members);
         SolveError(legend, "Gradient Legend does not accept Members");
-        Require(bar.Params.Input.Select(p => p.Name).SequenceEqual(new[] { "Values", "Labels", "Keys", "Title", "Threshold", "Slot", "Colors", "Members", "Good when", "Sort", "Visible rows" }), "Bar inputs must retain their original order with PR D appended.");
-        Require(metric.Params.Input.Select(p => p.Name).SequenceEqual(new[] { "Value", "Title", "Unit", "Slot", "Decimals", "Key", "Members" }), "Metric input order changed.");
-        Require(legend.Params.Input.Select(p => p.Name).SequenceEqual(new[] { "Colors", "Labels", "Min", "Max", "Unit", "Keys", "Title", "Slot", "Members" }), "Legend input order changed.");
+        Require(bar.Params.Input.Select(p => p.Name).SequenceEqual(
+            ["Values", "Labels", "Keys", "Title", "Threshold", "Slot", "Colours", "Members", "Good when", "Sort", "Visible rows", "Scale"]) &&
+            bar.Params.Input[7] is Param_String { NickName: "M", Access: GH_ParamAccess.tree, Optional: true }, "Bar indexed input contract changed.");
+        Require(metric.Params.Input.Select(p => p.Name).SequenceEqual(
+            ["Value", "Title", "Unit", "Slot", "Decimals", "Key", "Members", "Colour"]) &&
+            metric.Params.Input[5] is Param_String { NickName: "K", Access: GH_ParamAccess.item, Optional: true } &&
+            metric.Params.Input[6] is Param_String { NickName: "M", Access: GH_ParamAccess.tree, Optional: true } &&
+            metric.Params.Input[7] is Param_Colour { NickName: "C", Access: GH_ParamAccess.item, Optional: true }, "Metric indexed input contract changed.");
+        Require(legend.Params.Input.Select(p => p.Name).SequenceEqual(
+            ["Colours", "Labels", "Min", "Max", "Unit", "Keys", "Title", "Slot", "Members", "Visible rows"]) &&
+            legend.Params.Input[0] is Param_Colour { NickName: "C", Access: GH_ParamAccess.list } &&
+            legend.Params.Input[2] is Param_Number { NickName: "I", Access: GH_ParamAccess.item, Optional: true } &&
+            legend.Params.Input[3] is Param_Number { NickName: "X", Access: GH_ParamAccess.item, Optional: true } &&
+            legend.Params.Input[8] is Param_String { NickName: "M", Access: GH_ParamAccess.tree, Optional: true } &&
+            legend.Params.Input[9] is Param_Integer { NickName: "N", Access: GH_ParamAccess.item, Optional: true }, "Legend indexed input contract changed.");
         Console.WriteLine("GH group input checks passed: empty/path-ordered branches, wired empty tree, explicit Keys, Metric Key, diagnostics and gradient rejection.");
 
         void SolveError(GH_Component component, string text)
