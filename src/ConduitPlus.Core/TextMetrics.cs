@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace ConduitPlus.Core;
 
 public sealed record TextLayout(string[] Lines, double Top, double LineHeight, double Height);
@@ -14,33 +16,54 @@ public static class TextMetrics
 
         var width = c.Width - 2 * t.Padding;
         double W(string text) => measure(text, t.FontSize, t.Font).Width;
-        var lines = Wrap().Take(maxLines + 1).ToList();
+        var lines = Wrap(c.Text, width, W, maxLines);
+        var top = string.IsNullOrEmpty(c.Title) ? t.Padding : 36;
+        var lineHeight = Math.Ceiling(Math.Max(t.FontSize * 1.5, measure("Mg", t.FontSize, t.Font).Height));
+        return new(lines, top, lineHeight, top + lines.Length * lineHeight + t.Padding);
+    }
+
+    internal static string[] Wrap(string text, double width, Func<string, double> measure, int maxLines)
+    {
+        if (maxLines <= 0) return [];
+        var lines = EnumerateLines().Take(maxLines + 1).ToList();
         if (lines.Count > maxLines)
         {
             lines.RemoveAt(maxLines);
             var last = lines[^1].TrimEnd();
-            while (last.Length > 0 && W(last + "…") > width) last = last[..^1];
+            var elements = StringInfo.ParseCombiningCharacters(last);
+            for (var i = elements.Length - 1; i >= 0 && measure(last + "…") > width; i--)
+                last = last[..elements[i]];
             lines[^1] = last + "…";
         }
-        var top = string.IsNullOrEmpty(c.Title) ? t.Padding : 36;
-        var lineHeight = Math.Ceiling(Math.Max(t.FontSize * 1.5, measure("Mg", t.FontSize, t.Font).Height));
-        return new(lines.ToArray(), top, lineHeight, top + lines.Count * lineHeight + t.Padding);
+        return lines.ToArray();
 
-        IEnumerable<string> Wrap()
+        IEnumerable<string> EnumerateLines()
         {
-            foreach (var paragraph in c.Text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
+            foreach (var paragraph in text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
             {
                 var line = "";
                 foreach (var word in paragraph.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
                 {
-                    if (W(line.Length == 0 ? word : line + " " + word) <= width) { line = line.Length == 0 ? word : line + " " + word; continue; }
+                    var candidate = line.Length == 0 ? word : line + " " + word;
+                    if (measure(candidate) <= width) { line = candidate; continue; }
                     if (line.Length > 0) { yield return line; line = ""; }
                     var rest = word;
-                    while (W(rest) > width)
+                    while (rest.Length > 0 && measure(rest) > width)
                     {
-                        var low = 1; var high = rest.Length;
-                        while (low < high) { var mid = (low + high + 1) / 2; if (W(rest[..mid]) <= width) low = mid; else high = mid - 1; }
-                        yield return rest[..low]; rest = rest[low..];
+                        var boundaries = StringInfo.ParseCombiningCharacters(rest);
+                        var low = 1;
+                        var high = boundaries.Length;
+                        while (low < high)
+                        {
+                            var mid = (low + high + 1) / 2;
+                            if (measure(rest[..End(mid)]) <= width) low = mid;
+                            else high = mid - 1;
+                        }
+                        var end = End(low);
+                        yield return rest[..end];
+                        rest = rest[end..];
+
+                        int End(int count) => count == boundaries.Length ? rest.Length : boundaries[count];
                     }
                     line = rest;
                 }

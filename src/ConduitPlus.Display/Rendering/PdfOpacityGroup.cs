@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Reflection;
 using ConduitPlus.Core;
 
@@ -55,14 +56,86 @@ internal sealed class PdfOpacityGroup
         else graphics.DrawPath(Create("PdfBrush", ColorValue(color)), path);
     }
 
-    internal void Text(string text, Point2 position, double size, Color color, string family)
+    internal void Text(string text, Point2 position, double size, Color color, string fontName)
     {
-        using var font = new Font(family, (float)(size * _scale), GraphicsUnit.Point);
+        var title = TitleFont.Decode(fontName);
+        using var font = title is null
+            ? new Font(GdiCanvas.Family(fontName), (float)(size * _scale), GraphicsUnit.Point)
+            : GdiCanvas.CreateTitleFont(title, (float)(size * _scale), GraphicsUnit.Point);
         dynamic embedded = Create("PdfUnicodeTrueTypeFont", font, true);
+        var tracking = title?.Spacing(text, size) ?? 0;
+        if (tracking != 0) embedded.CharacterSpacing = tracking * _scale;
+        dynamic graphics = _form.Graphics;
+        var outlined = title is not null && NeedsOutline(text) && Outline(text, position, size, color, title);
+        graphics.SetExtendedGraphicState(State(outlined ? 0 : color.A / 255d));
+        var replacement = tracking != 0 || outlined;
+        if (replacement)
+        {
+            // Keep the original run for extraction. Readers can otherwise infer
+            // word breaks from tracking or try to reorder the invisible copy.
+            dynamic properties = Activator.CreateInstance(_backend.GetType("Xfinium.Pdf.Core.Cos.PdfCosDictionary", true)!)!;
+            // Pass the original string. The PDF writer selects PDFDocEncoding or
+            // UTF-16 for the complete run, including multilingual text.
+            dynamic original = Activator.CreateInstance(_backend.GetType("Xfinium.Pdf.Core.Cos.PdfCosString", true)!, text)!;
+            properties["/ActualText"] = original;
+            graphics.BeginMarkedContent("/Span", properties);
+        }
+        try
+        {
+            // One invisible anchor lets readers substitute the complete Unicode
+            // run once. Multiple glyphs can fragment the replacement during bidi
+            // extraction. The visible line is carried by the vector outline.
+            var searchable = outlined ? "M" : text;
+            graphics.DrawString(searchable, embedded, Create("PdfBrush", ColorValue(color)),
+                (position.X + Margin) * _scale, (position.Y + Margin) * _scale);
+        }
+        finally
+        {
+            if (replacement) graphics.EndMarkedContent();
+        }
+    }
+
+    internal static bool NeedsOutline(string text) =>
+        !text.Any(char.IsSurrogate) &&
+        text.Any(c => c is >= '\u0590' and <= '\u08ff' or >= '\ufb1d' and <= '\ufdff' or >= '\ufe70' and <= '\ufefc');
+
+    private bool Outline(string text, Point2 position, double size, Color color, TitleFont title)
+    {
+        using var face = GdiCanvas.CreateTitleFont(title, (float)size, GraphicsUnit.Pixel);
+        using var format = new StringFormat(StringFormat.GenericTypographic)
+        {
+            FormatFlags = StringFormatFlags.NoWrap | StringFormatFlags.MeasureTrailingSpaces
+        };
+        using var outline = new GraphicsPath(FillMode.Winding);
+        try
+        {
+            outline.AddString(text, face.FontFamily, (int)face.Style, (float)size, PointF.Empty, format);
+        }
+        catch (ArgumentException) { return false; }
+        if (outline.PointCount == 0) return false;
+        var points = outline.PathPoints;
+        var types = outline.PathTypes;
+        dynamic path = Create("PdfPath");
+        double X(int i) => (position.X + points[i].X + Margin) * _scale;
+        double Y(int i) => (position.Y + points[i].Y + Margin) * _scale;
+        for (var i = 0; i < points.Length; i++)
+        {
+            var type = (PathPointType)types[i] & PathPointType.PathTypeMask;
+            switch (type)
+            {
+                case PathPointType.Start: path.StartSubpath(X(i), Y(i)); break;
+                case PathPointType.Line: path.AddLineTo(X(i), Y(i)); break;
+                case PathPointType.Bezier:
+                    path.AddBezierTo(X(i), Y(i), X(i + 1), Y(i + 1), X(i + 2), Y(i + 2));
+                    i += 2;
+                    break;
+            }
+            if (((PathPointType)types[i] & PathPointType.CloseSubpath) != 0) path.CloseSubpath();
+        }
         dynamic graphics = _form.Graphics;
         graphics.SetExtendedGraphicState(State(color.A / 255d));
-        graphics.DrawString(text, embedded, Create("PdfBrush", ColorValue(color)),
-            (position.X + Margin) * _scale, (position.Y + Margin) * _scale);
+        graphics.DrawPath(Create("PdfBrush", ColorValue(color)), path);
+        return true;
     }
 
     internal void Draw()

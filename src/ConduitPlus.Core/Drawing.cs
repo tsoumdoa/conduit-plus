@@ -34,6 +34,7 @@ public interface ICanvas2D
             Gradient(new(rect.X + positions[i] * rect.Width, rect.Y, (positions[i + 1] - positions[i]) * rect.Width, rect.Height), [colors[i], colors[i + 1]]);
     }
     void RoundedRect(Rect2 rect, double radius, string fill);
+    void TitleFill(Rect2 rect, double radius, string fill) => RoundedRect(rect, radius, fill);
     void Line(Point2 from, Point2 to, string color, double width = 1);
     void Text(string text, Point2 topLeft, double size, string color, string font);
     void Polyline(IReadOnlyList<Point2> points, string color, double width = 1);

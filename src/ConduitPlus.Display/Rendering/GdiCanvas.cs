@@ -17,7 +17,7 @@ public sealed class GdiCanvas : ICanvas2D, IDisposable
     // Raster stacks have disjoint card bodies. The caller must guarantee that the next
     // paint touches only cleared pixels; never reset this for overlapping decorations.
     internal void BeginTransparentRegion() => _transparentBackground = true;
-    private readonly Dictionary<(string Font, double Size), Font> _fonts = [];
+    private readonly Dictionary<(string Font, double Size, TitleWeight? Weight, bool Italic), Font> _fonts = [];
     private readonly Dictionary<string, SolidBrush> _brushes = [];
     private readonly StringFormat _format = new(StringFormat.GenericTypographic)
     {
@@ -37,8 +37,36 @@ public sealed class GdiCanvas : ICanvas2D, IDisposable
     }
     private Font FontOf(string font, double size)
     {
-        if (!_fonts.TryGetValue((font, size), out var result)) _fonts.Add((font, size), result = new Font(Family(font), (float)size, FontStyle.Regular, GraphicsUnit.Pixel));
+        var title = TitleFont.Decode(font);
+        var key = (title?.Family ?? font, size, title?.Weight, title?.Italic ?? false);
+        if (!_fonts.TryGetValue(key, out var result))
+        {
+            // A thread-local measuring canvas can outlive many editor sessions and
+            // slider values. Cap its native font handles as settings change.
+            if (_fonts.Count >= 128)
+            {
+                foreach (var cached in _fonts.Values) cached.Dispose();
+                _fonts.Clear();
+            }
+            result = title is not null
+                ? CreateTitleFont(title, (float)size, GraphicsUnit.Pixel)
+                : new Font(Family(font), (float)size, FontStyle.Regular, GraphicsUnit.Pixel);
+            _fonts.Add(key, result);
+        }
         return result;
+    }
+    internal static Font CreateTitleFont(TitleFont title, float size, GraphicsUnit unit)
+    {
+        var family = Family(title.Family);
+        var style = title.Italic ? FontStyle.Italic : FontStyle.Regular;
+        if (title.Weight == TitleWeight.Semibold)
+        {
+            using var weighted = new Font(family + " Semibold", size, style, unit);
+            if (weighted.Name.Equals(family + " Semibold", StringComparison.OrdinalIgnoreCase))
+                return (Font)weighted.Clone();
+        }
+        if (title.Weight != TitleWeight.Regular) style |= FontStyle.Bold;
+        return new Font(family, size, style, unit);
     }
     private static readonly Dictionary<string, string> Families = new(StringComparer.Ordinal);
     /// <summary>
@@ -93,7 +121,12 @@ public sealed class GdiCanvas : ICanvas2D, IDisposable
     }
     public Size2 MeasureText(string text, double size, string font)
     {
-        var measured = graphics.MeasureString(text, FontOf(font, size), int.MaxValue, _format); return new(measured.Width, measured.Height);
+        var face = FontOf(font, size);
+        var measured = graphics.MeasureString(text, face, int.MaxValue, _format);
+        if (TitleFont.Decode(font) is not { } title) return new(measured.Width, measured.Height);
+        var tracking = title.Spacing(text, size);
+        return new(Math.Max(0, measured.Width + Math.Max(0, text.Length - 1) * tracking),
+            Math.Max(measured.Height, face.GetHeight(graphics)));
     }
     public void Rect(Rect2 r, string fill)
     {
@@ -191,7 +224,43 @@ public sealed class GdiCanvas : ICanvas2D, IDisposable
         if (width <= 0 || height <= 0) return;
         // Glyph coverage is translucent even when the ink is opaque.
         Composite(false);
-        graphics.DrawString(text, FontOf(font, size), BrushOf(color), new RectangleF((float)p.X, (float)p.Y, width, Math.Max((float)(size * 1.5), height)), _format);
+        var face = FontOf(font, size);
+        var tracking = TitleFont.Decode(font)?.Spacing(text, size) ?? 0;
+        if (tracking != 0)
+        {
+            DrawTrackedText(text, p, face, BrushOf(color), tracking);
+            return;
+        }
+        graphics.DrawString(text, face, BrushOf(color), new RectangleF((float)p.X, (float)p.Y, width, Math.Max((float)(size * 1.5), height)), _format);
+    }
+    private void DrawTrackedText(string text, Point2 origin, Font face, Brush brush, double tracking)
+    {
+        using var format = new StringFormat(_format);
+        var extent = graphics.MeasureString(text, face, int.MaxValue, format);
+        var bounds = new RectangleF(0, 0, extent.Width + face.Size, extent.Height + face.Size);
+        // GDI+ accepts at most 32 ranges at once. Measure them in the original run
+        // so positions include the font's kerning and preceding spaces.
+        const int batchSize = 32;
+        for (var first = 0; first < text.Length; first += batchSize)
+        {
+            var count = Math.Min(batchSize, text.Length - first);
+            format.SetMeasurableCharacterRanges(Enumerable.Range(first, count).Select(i => new CharacterRange(i, 1)).ToArray());
+            var regions = graphics.MeasureCharacterRanges(text, face, bounds, format);
+            try
+            {
+                for (var i = 0; i < count; i++)
+                {
+                    var index = first + i;
+                    if (text[index] == ' ') continue;
+                    var x = regions[i].GetBounds(graphics).X + origin.X + index * tracking;
+                    graphics.DrawString(text[index].ToString(), face, brush, new PointF((float)x, (float)origin.Y), _format);
+                }
+            }
+            finally
+            {
+                foreach (var region in regions) region.Dispose();
+            }
+        }
     }
     public void Polyline(IReadOnlyList<Point2> points, string color, double width = 1)
     {

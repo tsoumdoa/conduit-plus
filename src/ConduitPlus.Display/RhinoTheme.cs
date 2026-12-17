@@ -68,7 +68,9 @@ public static class RhinoTheme
         var theme = Resolve(selection);
         // Compare all configured colours, never their average: a reversed gradient must stay readable.
         // Resolved ink AND halo participate in Theme equality / raster invalidation and survive exports.
-        var choice = TitleMetrics.ChooseInk(backgrounds.Select(c => new ColorRgba(c.R, c.G, c.B)), ColorRgba.Parse(theme.Surface));
-        return theme with { PlainTitleInk = choice.Ink, PlainTitleHalo = choice.Halo };
+        var colours = backgrounds.Select(c => new ColorRgba(c.R, c.G, c.B)).Distinct().ToArray();
+        var choice = TitleMetrics.ChooseInk(colours, ColorRgba.Parse(theme.Surface));
+        var background = string.Join(",", colours.Select(c => c.ToHex()).OrderBy(c => c, StringComparer.Ordinal));
+        return theme with { PlainTitleInk = choice.Ink, PlainTitleHalo = choice.Halo, ViewportBackground = background };
     }
 }

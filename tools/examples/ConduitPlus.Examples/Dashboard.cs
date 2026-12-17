@@ -32,6 +32,13 @@ internal static class Dashboard
         Console.WriteLine("Registering checkout components.");
         var gha = typeof(ConduitPlus.Grasshopper.DemoTrussComponent).Assembly;
         Register(gha);
+        if (args.Contains("--title-style-checks"))
+        {
+            TitleStyleHostChecks.Run(doc, view,
+                Environment.GetEnvironmentVariable("CONDUITPLUS_RESULTS") ?? throw new InvalidOperationException("Set CONDUITPLUS_RESULTS."),
+                args.Contains("--exports"), args.Contains("--title-pdf"));
+            return;
+        }
         TableHostChecks.Run();
         BarHostChecks.Run();
         if (args.Contains("--canvas-stack-checks"))
