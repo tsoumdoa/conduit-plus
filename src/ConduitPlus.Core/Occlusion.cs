@@ -60,39 +60,16 @@ public sealed class OccluderIndex
 
     public static OccluderIndex Combine(IEnumerable<OccluderIndex> sources)
     {
-        ArgumentNullException.ThrowIfNull(sources);
-        OccluderIndex? first = null;
-        List<OccluderIndex>? parts = null;
-        foreach (var source in sources)
-        {
-            if (source._nodes.Length == 0) continue;
-            if (first is null)
-            {
-                first = source;
-                continue;
-            }
-            if (parts is null)
-            {
-                parts = [];
-                AddParts(parts, first);
-            }
-            AddParts(parts, source);
-        }
-        if (parts is null) return first ?? Empty;
+        var parts = sources.Where(source => source._nodes.Length != 0).ToArray();
+        if (parts.Length == 0) return Empty;
+        if (parts.Length == 1) return parts[0];
 
-        var entries = new BuildEntry[parts.Count];
-        for (var i = 0; i < parts.Count; i++) entries[i] = new(parts[i]._nodes[0].Box, i);
+        var entries = new BuildEntry[parts.Length];
+        for (var i = 0; i < parts.Length; i++) entries[i] = new(parts[i]._nodes[0].Box, i);
         var nodes = BuildNodes(entries, 1);
-        var ordered = new OccluderIndex[parts.Count];
+        var ordered = new OccluderIndex[parts.Length];
         for (var i = 0; i < ordered.Length; i++) ordered[i] = parts[entries[i].Index];
         return new(nodes, [], ordered);
-
-        // Flatten prior combinations so traversal crosses at most one part boundary.
-        static void AddParts(List<OccluderIndex> parts, OccluderIndex source)
-        {
-            if (source._parts.Length == 0) parts.Add(source);
-            else parts.AddRange(source._parts);
-        }
     }
 
     public bool AnyHit(OcclusionPoint origin, OcclusionPoint unitDirection, double limit) =>
@@ -111,7 +88,7 @@ public sealed class OccluderIndex
         return _nodes[0].Box.Entry(ray, limit) < limit ? Visit(0, ray, limit, any) : limit;
     }
 
-    // Halving an int-sized range takes at most 31 splits. A query descends at most two trees.
+    // Halving an int-sized range takes at most 31 splits, so depth is bounded per level of combination.
     private double Visit(int index, in Ray ray, double limit, bool any)
     {
         ref readonly var node = ref _nodes[index];
@@ -120,10 +97,10 @@ public sealed class OccluderIndex
             if (_parts.Length != 0) return _parts[node.First].Visit(0, ray, limit, any);
             foreach (ref readonly var triangle in _triangles.AsSpan(node.First, node.Count))
             {
+                // The box rejects most misses on its first axis, well before a full intersection.
+                if (node.Count > 1 && !Bounds.MayHit(triangle, ray, limit)) continue;
                 var distance = VisitTriangle(triangle, ray, limit);
                 if (distance >= limit) continue;
-                // Confirm a candidate against its exact bounds, as for a single-triangle leaf.
-                if (node.Count > 1 && Bounds.Around(triangle).Entry(ray, limit) >= limit) continue;
                 if (any) return distance;
                 limit = distance;
             }
@@ -240,6 +217,24 @@ public sealed class OccluderIndex
                 && Clip(Min.Y - ray.Origin.Y, Max.Y - ray.Origin.Y, ray.Inverse.Y, ref near, ref far)
                 && Clip(Min.Z - ray.Origin.Z, Max.Z - ray.Origin.Z, ray.Inverse.Z, ref near, ref far)
                 ? near : limit;
+        }
+
+        /// <summary>Same answer as Around(t).Entry(ray, limit) &lt; limit, one axis at a time.</summary>
+        public static bool MayHit(in OcclusionTriangle t, in Ray ray, double limit)
+        {
+            var near = 0d;
+            var far = limit;
+            return Clip(t.A.X, t.B.X, t.C.X, ray.Origin.X, ray.Inverse.X, ref near, ref far)
+                && Clip(t.A.Y, t.B.Y, t.C.Y, ray.Origin.Y, ray.Inverse.Y, ref near, ref far)
+                && Clip(t.A.Z, t.B.Z, t.C.Z, ray.Origin.Z, ray.Inverse.Z, ref near, ref far)
+                && near < limit;
+        }
+
+        private static bool Clip(double a, double b, double c, double origin, double inverse, ref double near, ref double far)
+        {
+            var lo = Math.Min(Math.Min(a, b), c);
+            var hi = Math.Max(Math.Max(a, b), c);
+            return Clip(lo - origin, hi - origin, inverse, ref near, ref far);
         }
 
         private static bool Clip(double lo, double hi, double inverse, ref double near, ref double far)

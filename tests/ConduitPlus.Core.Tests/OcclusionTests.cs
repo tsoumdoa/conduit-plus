@@ -101,6 +101,31 @@ public sealed class OcclusionTests
     }
 
     [Fact]
+    public void RayJustOutsideATriangleMissesItInASharedLeafToo()
+    {
+        // The intersection alone rounds this ray onto the edge; only the triangle's own bounds exclude it.
+        OcclusionTriangle face = new(new(1, 0, 0), new(0, 0, 0), new(0, 1, 0));
+        OcclusionTriangle neighbour = new(new(-2, 0, 0), new(-1, 0, 0), new(-2, 1, 0));
+        var origin = new OcclusionPoint(-1e-17, 0.5, 1);
+        var down = new OcclusionPoint(0, 0, -1);
+        foreach (var index in new[] { OccluderIndex.Build([face]), OccluderIndex.Build([face, neighbour]) })
+        {
+            Assert.False(index.AnyHit(origin, down, 2));
+            Assert.Null(index.ClosestHit(origin, down, 2));
+            Assert.Equal(1d, index.ClosestHit(origin with { X = 0 }, down, 2));
+        }
+    }
+
+    [Fact]
+    public void CombiningAnIndexWithItselfSharesItInsteadOfExpanding()
+    {
+        var index = OccluderIndex.Build([Face(0), Face(-1)]);
+        for (var i = 0; i < 40; i++) index = OccluderIndex.Combine([index, index]);
+        Assert.Equal(5d, index.ClosestHit(new(0, 0, 5), new(0, 0, -1), 10));
+        Assert.False(index.AnyHit(new(5, 5, 5), new(0, 0, -1), 10));
+    }
+
+    [Fact]
     public void NestedCombinationOfThousandsOfPartsAgreesWithDirectIntersection()
     {
         var random = new Random(421);
