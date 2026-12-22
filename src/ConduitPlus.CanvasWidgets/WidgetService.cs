@@ -161,6 +161,8 @@ internal sealed class PinnedWidget : GH_Widget, IDisposable, ICanvasRasterOwner
     private ICanvasOverlayDisplay[] Displays => CanvasOverlayHost.Displays.Where(d => ReferenceEquals(d.Document, _canvas?.Document) && (d is not IGH_DocumentObject obj || _canvas!.Document.Objects.Contains(obj))).OrderBy(d => d.OwnerId.ToString("N"), StringComparer.Ordinal).ToArray();
     private ICanvasOverlayDisplay[] ShownDisplays => Displays.Where(d => d.CardsVisible).ToArray();
     private bool Eligible => Visible && _canvas is { IsDisposed: false, DrawingMode: GH_CanvasMode.Control } && _canvas.Document is { Context: not (GH_DocumentContext.Close or GH_DocumentContext.Unloaded) };
+    // Every GH canvas gets this widget. Without a Canvas Overlay here, and nothing left to clear, it has no work to do.
+    private bool Unused => _cards.Count == 0 && _frozen.Count == 0 && Displays.Length == 0;
     // macOS: GH control coordinates are AppKit points; layout at 1 and add density only to the rasters.
     private double Dpi => HostInput.IsMac ? 1 : (_canvas?.DeviceDpi ?? 96) / 96d;
     private double RasterScale => HostInput.IsMac ? Dpi * HostDisplay.PinnedRatio(_canvas) : Dpi;
@@ -199,6 +201,7 @@ internal sealed class PinnedWidget : GH_Widget, IDisposable, ICanvasRasterOwner
         {
             if (cancel) { Cancel(); ClearHover(); _accepting = false; _signature = null; _evictedSignature = null; }
             if (!Eligible) { Withdraw(); return; }
+            if (Unused) return;
             if (_signature != Signature()) _accepting = false;
             Schedule(); _canvas?.Invalidate();
         });
@@ -218,7 +221,7 @@ internal sealed class PinnedWidget : GH_Widget, IDisposable, ICanvasRasterOwner
     public override void Render(GH_Canvas canvas) => Safe(() =>
     {
         // GH export may invoke Render; it must never publish hits, build rasters, or draw the HUD.
-        if (!Eligible) return;
+        if (!Eligible || Unused) return;
         var signature = Signature();
         if (signature != _signature) { _accepting = false; Schedule(); }
         _lastVisible = Environment.TickCount64;
