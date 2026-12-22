@@ -28,7 +28,7 @@ public readonly record struct OcclusionSegment(OcclusionPoint Near, OcclusionPoi
 
 public sealed class OccluderIndex
 {
-    private const int TrianglesPerLeaf = 8;
+    private const int TrianglesPerLeaf = 4;
     private static readonly OccluderIndex Empty = new([], [], []);
 
     private readonly Node[] _nodes;
@@ -219,7 +219,7 @@ public sealed class OccluderIndex
                 ? near : limit;
         }
 
-        /// <summary>Same answer as Around(t).Entry(ray, limit) &lt; limit, one axis at a time.</summary>
+        /// <summary>Same answer as Around(t).Entry(ray, limit) &lt; limit, stopping at the first axis that misses.</summary>
         public static bool MayHit(in OcclusionTriangle t, in Ray ray, double limit)
         {
             var near = 0d;
@@ -232,6 +232,8 @@ public sealed class OccluderIndex
 
         private static bool Clip(double a, double b, double c, double origin, double inverse, ref double near, ref double far)
         {
+            if (double.IsInfinity(inverse))
+                return !(a > origin && b > origin && c > origin) && !(a < origin && b < origin && c < origin);
             var lo = Math.Min(Math.Min(a, b), c);
             var hi = Math.Max(Math.Max(a, b), c);
             return Clip(lo - origin, hi - origin, inverse, ref near, ref far);
