@@ -30,6 +30,7 @@ public sealed partial class Link
         var declared = keys.Distinct(StringComparer.Ordinal).ToArray();
         if (declared.Any(string.IsNullOrWhiteSpace)) throw new ArgumentException("Link keys must be nonempty.");
         Keys = Array.AsReadOnly(declared);
+        var known = declared.ToHashSet(StringComparer.Ordinal);
         var geometry = new List<GeometryBase>();
         var anchorSources = new Dictionary<string, (GeometryBase Geometry, string Location)>(StringComparer.Ordinal);
         _labelAnchors = new(() => anchorSources.ToDictionary(pair => pair.Key,
@@ -43,7 +44,7 @@ public sealed partial class Link
             {
                 try
                 {
-                    if (!declared.Contains(key, StringComparer.Ordinal)) throw new ArgumentException($"Undeclared Link key '{key}'.");
+                    if (!known.Contains(key)) throw new ArgumentException($"Undeclared Link key '{key}'.");
                     var copy = Duplicate(value);
                     geometry.Add(copy);
                     if (!copy.IsValid) throw new ArgumentException("Invalid geometry.");
