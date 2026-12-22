@@ -28,21 +28,48 @@ public readonly record struct OcclusionSegment(OcclusionPoint Near, OcclusionPoi
 
 public sealed class OccluderIndex
 {
-    private readonly Node? _root;
-    private OccluderIndex(Node? root) => _root = root;
+    private const int TrianglesPerLeaf = 4;
+    private static readonly OccluderIndex Empty = new([], [], []);
+
+    private readonly Node[] _nodes;
+    private readonly OcclusionTriangle[] _triangles;
+    private readonly OccluderIndex[] _parts;
+
+    private OccluderIndex(Node[] nodes, OcclusionTriangle[] triangles, OccluderIndex[] parts)
+    {
+        _nodes = nodes;
+        _triangles = triangles;
+        _parts = parts;
+    }
 
     public static OccluderIndex Build(IEnumerable<OcclusionTriangle> triangles)
     {
-        var leaves = triangles.Where(t => double.IsFinite(t.A.Magnitude + t.B.Magnitude + t.C.Magnitude)
-                && (t.B - t.A).Cross(t.C - t.A).Magnitude > 0)
-            .Select(t => new Node(Bounds.Around(t), t, null, null)).ToArray();
-        return new(Build(leaves, 0, leaves.Length, packTriangles: true));
+        var valid = triangles.Where(t => double.IsFinite(t.A.Magnitude + t.B.Magnitude + t.C.Magnitude)
+            && (t.B - t.A).Cross(t.C - t.A).Magnitude > 0).ToArray();
+        if (valid.Length == 0) return Empty;
+
+        var entries = new BuildEntry[valid.Length];
+        for (var i = 0; i < valid.Length; i++) entries[i] = new(Bounds.Around(valid[i]), i);
+        var nodes = BuildNodes(entries, TrianglesPerLeaf);
+        if (valid.Length <= TrianglesPerLeaf) return new(nodes, valid, []);
+
+        var ordered = new OcclusionTriangle[valid.Length];
+        for (var i = 0; i < ordered.Length; i++) ordered[i] = valid[entries[i].Index];
+        return new(nodes, ordered, []);
     }
 
     public static OccluderIndex Combine(IEnumerable<OccluderIndex> sources)
     {
-        var roots = sources.Select(s => s._root).OfType<Node>().ToArray();
-        return new(Build(roots, 0, roots.Length, packTriangles: false));
+        var parts = sources.Where(source => source._nodes.Length != 0).ToArray();
+        if (parts.Length == 0) return Empty;
+        if (parts.Length == 1) return parts[0];
+
+        var entries = new BuildEntry[parts.Length];
+        for (var i = 0; i < parts.Length; i++) entries[i] = new(parts[i]._nodes[0].Box, i);
+        var nodes = BuildNodes(entries, 1);
+        var ordered = new OccluderIndex[parts.Length];
+        for (var i = 0; i < ordered.Length; i++) ordered[i] = parts[entries[i].Index];
+        return new(nodes, [], ordered);
     }
 
     public bool AnyHit(OcclusionPoint origin, OcclusionPoint unitDirection, double limit) =>
@@ -56,20 +83,23 @@ public sealed class OccluderIndex
 
     private double Trace(OcclusionPoint origin, OcclusionPoint direction, double limit, bool any)
     {
-        if (_root is null || !(limit > 0)) return limit;
+        if (_nodes.Length == 0 || !(limit > 0)) return limit;
         var ray = new Ray(origin, direction, new(1 / direction.X, 1 / direction.Y, 1 / direction.Z));
-        return _root.Box.Entry(ray, limit) < limit ? Visit(_root, ray, limit, any) : limit;
+        return _nodes[0].Box.Entry(ray, limit) < limit ? Visit(0, ray, limit, any) : limit;
     }
 
-    private static double Visit(Node node, in Ray ray, double limit, bool any)
+    // Halving an int-sized range takes at most 31 splits, so depth is bounded per level of combination.
+    private double Visit(int index, in Ray ray, double limit, bool any)
     {
-        if (node.Left is not { } left)
+        ref readonly var node = ref _nodes[index];
+        if (node.Count != 0)
         {
-            if (node.Leaves is not { } leaves) return VisitTriangle(node.Triangle, ray, limit);
-            foreach (var leaf in leaves.AsSpan(node.Start, node.Count))
+            if (_parts.Length != 0) return _parts[node.First].Visit(0, ray, limit, any);
+            foreach (ref readonly var triangle in _triangles.AsSpan(node.First, node.Count))
             {
-                if (leaf.Box.Entry(ray, limit) >= limit) continue;
-                var distance = VisitTriangle(leaf.Triangle, ray, limit);
+                // The box rejects most misses on its first axis, well before a full intersection.
+                if (node.Count > 1 && !Bounds.MayHit(triangle, ray, limit)) continue;
+                var distance = VisitTriangle(triangle, ray, limit);
                 if (distance >= limit) continue;
                 if (any) return distance;
                 limit = distance;
@@ -77,9 +107,10 @@ public sealed class OccluderIndex
             return limit;
         }
 
-        var right = node.Right!;
-        var first = left.Box.Entry(ray, limit);
-        var second = right.Box.Entry(ray, limit);
+        var left = node.First;
+        var right = left + 1;
+        var first = _nodes[left].Box.Entry(ray, limit);
+        var second = _nodes[right].Box.Entry(ray, limit);
         if (second < first)
         {
             (left, right) = (right, left);
@@ -107,34 +138,60 @@ public sealed class OccluderIndex
         return t >= 0 && t < limit ? t : limit;
     }
 
-    private static Node? Build(Node[] nodes, int start, int count, bool packTriangles)
+    private static Node[] BuildNodes(BuildEntry[] entries, int leafSize)
     {
-        if (count == 0) return null;
-        if (count == 1) return nodes[start];
-        var box = nodes[start].Box;
-        for (var i = start + 1; i < start + count; i++) box = box.Union(nodes[i].Box);
-        if (packTriangles && count <= 8) return new(box, default, null, null, nodes, start, count);
-        var extent = box.Max - box.Min;
-        var axis = extent.X >= extent.Y && extent.X >= extent.Z ? 0 : extent.Y >= extent.Z ? 1 : 2;
-        var half = count / 2;
-        PartitionMedian(nodes, start, start + count - 1, start + half, axis);
-        return new(box, default, Build(nodes, start, half, packTriangles), Build(nodes, start + half, count - half, packTriangles));
+        // Find the deepest full level. Its ranges differ in size by at most one.
+        // Each range past leafSize has two children on the last level.
+        var ranges = 1;
+        while ((long)ranges * leafSize * 2 < entries.Length) ranges *= 2;
+        var splits = Math.Clamp(entries.Length - (long)ranges * leafSize, 0, ranges);
+        var nodes = new Node[checked((int)(2 * (ranges + splits) - 1))];
+        var next = 1;
+        BuildNode(entries, nodes, 0, entries.Length, leafSize, 0, ref next);
+        return nodes;
     }
 
-    private static void PartitionMedian(Node[] nodes, int low, int high, int median, int axis)
+    private static void BuildNode(BuildEntry[] entries, Node[] nodes, int start, int count, int leafSize,
+        int index, ref int next)
     {
-        double Center(Node node) => node.Box.Min.Axis(axis) + node.Box.Max.Axis(axis);
+        var box = entries[start].Box;
+        var centers = box.Center;
+        for (var i = start + 1; i < start + count; i++)
+        {
+            box = box.Union(entries[i].Box);
+            centers = centers.Union(entries[i].Box.Center);
+        }
+        if (count <= leafSize)
+        {
+            nodes[index] = new(box, start, count);
+            return;
+        }
+        // Split where the centers spread most: a long axis on which they all coincide separates nothing.
+        var extent = centers.Max - centers.Min;
+        var axis = extent.X >= extent.Y && extent.X >= extent.Z ? 0 : extent.Y >= extent.Z ? 1 : 2;
+        var half = count / 2;
+        PartitionMedian(entries, start, start + count - 1, start + half, axis);
+        var child = next;
+        next += 2;
+        nodes[index] = new(box, child, 0);
+        BuildNode(entries, nodes, start, half, leafSize, child, ref next);
+        BuildNode(entries, nodes, start + half, count - half, leafSize, child + 1, ref next);
+    }
+
+    private static void PartitionMedian(BuildEntry[] entries, int low, int high, int median, int axis)
+    {
+        double Center(in BuildEntry entry) => entry.Box.Min.Axis(axis) + entry.Box.Max.Axis(axis);
         while (low < high)
         {
-            var pivot = Center(nodes[low + (high - low) / 2]);
+            var pivot = Center(entries[low + (high - low) / 2]);
             var left = low;
             var right = high;
             while (left <= right)
             {
-                while (Center(nodes[left]) < pivot) left++;
-                while (Center(nodes[right]) > pivot) right--;
+                while (Center(entries[left]) < pivot) left++;
+                while (Center(entries[right]) > pivot) right--;
                 if (left > right) break;
-                (nodes[left], nodes[right]) = (nodes[right], nodes[left]);
+                (entries[left], entries[right]) = (entries[right], entries[left]);
                 left++;
                 right--;
             }
@@ -144,13 +201,16 @@ public sealed class OccluderIndex
         }
     }
 
-    private sealed record Node(Bounds Box, OcclusionTriangle Triangle, Node? Left, Node? Right,
-        Node[]? Leaves = null, int Start = 0, int Count = 0);
+    // A branch stores its first child (the second is adjacent). A leaf stores its payload range.
+    private readonly record struct Node(Bounds Box, int First, int Count);
+    private readonly record struct BuildEntry(Bounds Box, int Index);
     private readonly record struct Ray(OcclusionPoint Origin, OcclusionPoint Direction, OcclusionPoint Inverse);
 
     private readonly record struct Bounds(OcclusionPoint Min, OcclusionPoint Max)
     {
-        public static Bounds Around(OcclusionTriangle t) => new(Minimum(Minimum(t.A, t.B), t.C), Maximum(Maximum(t.A, t.B), t.C));
+        public static Bounds Around(in OcclusionTriangle t) => new(Minimum(Minimum(t.A, t.B), t.C), Maximum(Maximum(t.A, t.B), t.C));
+        /// <summary>Twice the center, as an empty box.</summary>
+        public Bounds Center => new(Min + Max, Min + Max);
         public Bounds Union(Bounds b) => new(Minimum(Min, b.Min), Maximum(Max, b.Max));
         private static OcclusionPoint Minimum(OcclusionPoint a, OcclusionPoint b) =>
             new(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Min(a.Z, b.Z));
@@ -167,13 +227,32 @@ public sealed class OccluderIndex
                 ? near : limit;
         }
 
+        /// <summary>Same answer as Around(t).Entry(ray, limit) &lt; limit, stopping at the first axis that misses.</summary>
+        public static bool MayHit(in OcclusionTriangle t, in Ray ray, double limit)
+        {
+            var near = 0d;
+            var far = limit;
+            return Clip(t.A.X, t.B.X, t.C.X, ray.Origin.X, ray.Inverse.X, ref near, ref far)
+                && Clip(t.A.Y, t.B.Y, t.C.Y, ray.Origin.Y, ray.Inverse.Y, ref near, ref far)
+                && Clip(t.A.Z, t.B.Z, t.C.Z, ray.Origin.Z, ray.Inverse.Z, ref near, ref far)
+                && near < limit;
+        }
+
+        private static bool Clip(double a, double b, double c, double origin, double inverse, ref double near, ref double far)
+        {
+            if (double.IsInfinity(inverse))
+                return !(a > origin && b > origin && c > origin) && !(a < origin && b < origin && c < origin);
+            var lo = Math.Min(Math.Min(a, b), c);
+            var hi = Math.Max(Math.Max(a, b), c);
+            return Clip(lo - origin, hi - origin, inverse, ref near, ref far);
+        }
+
         private static bool Clip(double lo, double hi, double inverse, ref double near, ref double far)
         {
             if (double.IsInfinity(inverse)) return lo <= 0 && hi >= 0;
-            var a = lo * inverse;
-            var b = hi * inverse;
-            near = Math.Max(near, Math.Min(a, b));
-            far = Math.Min(far, Math.Max(a, b));
+            if (inverse < 0) (lo, hi) = (hi, lo);
+            near = Math.Max(near, lo * inverse);
+            far = Math.Min(far, hi * inverse);
             return near <= far;
         }
     }
