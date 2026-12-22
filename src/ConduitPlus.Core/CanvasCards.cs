@@ -162,8 +162,10 @@ public sealed class CanvasCardState(string surface = "canvas", bool retainSlots 
         // Retain shared-key selection while some source survives, but preserve single-card replacement semantics.
         if (_binding is null && _sources.Length > 0 && !_sources.Any(c => ids.Contains(c.Id))) _brush.Prune([], []);
         foreach (var id in _views.Keys.Where(id => !ids.Contains(id)).ToArray()) _views.Remove(id);
-        // Own arrays and ignore incoming revisions and view state.
-        _sources = sources.Select(c => CardJson.Deserialize<CardSpec>(CardJson.Serialize(c with { Rev = 0 }))).ToArray();
+        // Own arrays and ignore incoming revisions and view state. Table rows are plain text and by far the
+        // largest data, so copy them directly.
+        _sources = sources.Select(c => CardJson.Deserialize<CardSpec>(CardJson.Serialize(c with { Rev = 0, Rows = [] })) with
+            { Rows = CardStore.CopyRows(c.Rows) }).ToArray();
         Reconcile();
         if (_binding is null && previous != Current.SelectionRevision) Changed?.Invoke(new(Current, InteractionChangeKind.Reconciliation));
     }
