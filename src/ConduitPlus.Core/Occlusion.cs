@@ -155,13 +155,19 @@ public sealed class OccluderIndex
         int index, ref int next)
     {
         var box = entries[start].Box;
-        for (var i = start + 1; i < start + count; i++) box = box.Union(entries[i].Box);
+        var centers = box.Center;
+        for (var i = start + 1; i < start + count; i++)
+        {
+            box = box.Union(entries[i].Box);
+            centers = centers.Union(entries[i].Box.Center);
+        }
         if (count <= leafSize)
         {
             nodes[index] = new(box, start, count);
             return;
         }
-        var extent = box.Max - box.Min;
+        // Split where the centers spread most: a long axis on which they all coincide separates nothing.
+        var extent = centers.Max - centers.Min;
         var axis = extent.X >= extent.Y && extent.X >= extent.Z ? 0 : extent.Y >= extent.Z ? 1 : 2;
         var half = count / 2;
         PartitionMedian(entries, start, start + count - 1, start + half, axis);
@@ -203,6 +209,8 @@ public sealed class OccluderIndex
     private readonly record struct Bounds(OcclusionPoint Min, OcclusionPoint Max)
     {
         public static Bounds Around(in OcclusionTriangle t) => new(Minimum(Minimum(t.A, t.B), t.C), Maximum(Maximum(t.A, t.B), t.C));
+        /// <summary>Twice the center, as an empty box.</summary>
+        public Bounds Center => new(Min + Max, Min + Max);
         public Bounds Union(Bounds b) => new(Minimum(Min, b.Min), Maximum(Max, b.Max));
         private static OcclusionPoint Minimum(OcclusionPoint a, OcclusionPoint b) =>
             new(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Min(a.Z, b.Z));
