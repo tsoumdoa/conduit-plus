@@ -372,8 +372,13 @@ public sealed class CardStore
     private static TableRow[] OwnRows(TableRow[] input, TableRow[]? owned) =>
         ReferenceEquals(input, owned) || owned is not null && input.Length == owned.Length && input.Zip(owned).All(p =>
             p.First.Key == p.Second.Key && p.First.Cells.SequenceEqual(p.Second.Cells))
-            ? owned! : Owned(input.Select(r => r with { Cells = [.. r.Cells] }).ToArray());
-    private static TableRow[] Owned(TableRow[] rows) { TableSort.MarkImmutable(rows); return rows; }
+            ? owned! : CopyRows(input);
+    internal static TableRow[] CopyRows(TableRow[] input)
+    {
+        var rows = input.Select(r => r with { Cells = [.. r.Cells] }).ToArray();
+        TableSort.MarkImmutable(rows);
+        return rows;
+    }
     private static bool SameMapping(ColourMapping? a, ColourMapping? b) =>
         ReferenceEquals(a, b) || a is not null && b is not null &&
         DoubleContent.Equals(a.Min, b.Min) && DoubleContent.Equals(a.Max, b.Max) &&

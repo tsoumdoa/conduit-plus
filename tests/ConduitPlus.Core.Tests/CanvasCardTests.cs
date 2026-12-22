@@ -148,6 +148,56 @@ public sealed class CanvasCardTests : IDisposable
         state.Activate("missing"); Assert.Empty(state.Spec!.SelectedKeys);
     }
     [Fact]
+    public void CallerArraysAreNeverRetained()
+    {
+        var table = Table(rows: 4);
+        var bar = StructuralDemo.Create().Single(c => c.Kind == CardKind.Bar);
+        var state = new CanvasCardState(); state.ReplaceCards([table, bar]);
+
+        // Mutating the caller's arrays must not leak in through a later view-state update.
+        table.Rows[0].Cells[0] = "changed"; table.Headers[0] = "changed"; bar.Values[0] = 99; bar.Labels[0] = "changed";
+        state.Hover(table.Id, "row1");
+        Assert.Equal("4", state.Specs[0].Rows[0].Cells[0]);
+        Assert.NotEqual("changed", state.Specs[0].Headers[0]);
+        Assert.NotEqual(99, state.Specs[1].Values[0]);
+        Assert.NotEqual("changed", state.Specs[1].Labels[0]);
+        state.Hover(table.Id, null);
+
+        // The mutation is new data once the caller supplies it, and equal data in new arrays is not.
+        var revision = state.Revision;
+        state.ReplaceCards([table, bar]);
+        Assert.Equal("changed", state.Specs[0].Rows[0].Cells[0]);
+        Assert.Equal(99, state.Specs[1].Values[0]);
+        Assert.Equal(revision + 1, state.Revision);
+        state.ReplaceCards([table with { Rows = table.Rows.Select(r => r with { Cells = [.. r.Cells] }).ToArray() }, bar with { Values = [.. bar.Values] }]);
+        Assert.Equal(revision + 1, state.Revision);
+    }
+    [Fact]
+    public void CardsThatCannotBeStoredLeaveTheStateUntouchedAndRecoverable()
+    {
+        static CardSpec Metric(string id, string key) => new() { Id = id, Kind = CardKind.Metric, Title = id, Value = "1", Keys = [key] };
+        CardSpec[] rejected = [Metric("b", "other") with { Min = double.NaN }, Metric("b", "other") with { ColorPositions = [double.NaN] },
+            Metric("b", "other") with { Thresholds = new(default) }];
+        foreach (var bad in rejected)
+        {
+            var state = new CanvasCardState(); state.Replace(Metric("a", "old")); state.Activate("old");
+            var before = state.Specs; var revision = state.Revision; var changes = 0;
+            state.Changed += _ => changes++;
+
+            // These pass validation but have no JSON form.
+            Assert.ThrowsAny<Exception>(() => state.ReplaceCards([Metric("a", "new"), bad]));
+            state.Bind(null, Guid.NewGuid()); state.Refresh();
+            Assert.Same(before[0], Assert.Single(state.Specs));
+            Assert.Equal(revision, state.Revision);
+            Assert.Equal(new[] { "old" }, state.Spec!.SelectedKeys);
+            Assert.Equal(0, changes);
+
+            state.ReplaceCards([Metric("a", "new"), Metric("b", "other")]);
+            Assert.Equal(new[] { "new", "other" }, state.Specs.Select(c => c.Keys.Single()));
+            Assert.Equal(1, changes);
+        }
+    }
+    [Fact]
     public void FrameKeyInvalidatesContentThemeDimensionsAndDensityButIgnoresIncomingRevisionAndSlots()
     {
         var source = Table(); var state = new CanvasCardState(); state.Replace(source);
