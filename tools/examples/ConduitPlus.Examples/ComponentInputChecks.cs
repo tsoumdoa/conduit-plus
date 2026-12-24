@@ -31,6 +31,7 @@ internal static class ComponentInputChecks
         CheckCanvasCardGeometry();
         CheckHistory(output);
         CheckLegacyNames();
+        CheckScatterSolve();
         Console.WriteLine($"Component input checks passed for {componentTypes.Length} components, including native grips, menus, archive migration and undo/redo.");
     }
 
@@ -92,6 +93,7 @@ internal static class ComponentInputChecks
         MetricComponent => ["Value", "Title", "Unit"],
         BarComponent => ["Values", "Labels", "Keys", "Title", "Threshold", "Visible rows"],
         LineComponent => ["Values", "Labels", "Keys", "Title"],
+        ScatterComponent => ["X", "Y", "Labels", "Keys", "Title"],
         TitleComponent => ["Title", "Subtitle", "Description", "Position"],
         TextComponent => ["Title", "Text", "Width"],
         LegendComponent => ["Colours", "Labels", "Min", "Max", "Unit", "Title"],
@@ -108,6 +110,29 @@ internal static class ComponentInputChecks
         LabelsComponent => ["Link", "Points", "Text", "Keys"],
         _ => Names(component.Params.Input)
     };
+
+    private static void CheckScatterSolve()
+    {
+        using var document = new GH_Document { Enabled = true };
+        var scatter = Add(document, new ScatterComponent(), 420);
+        void Numbers(string name, params double[] values)
+        {
+            var input = (Param_Number)Input(scatter, name);
+            foreach (var value in values) input.PersistentData.Append(new GH_Number(value));
+        }
+        Numbers("X", 8, -4);
+        Numbers("Y", 20, 3);
+        Numbers("Sizes", 4, 12);
+        var keys = (Param_String)Input(scatter, "Keys");
+        keys.PersistentData.Append(new GH_String("beam-west"));
+        keys.PersistentData.Append(new GH_String("beam-east"));
+        document.NewSolution(true);
+
+        var card = scatter.Params.Output[0].VolatileData.AllData(true).Select(g => g.ScriptVariable()).OfType<CardSpec>().SingleOrDefault();
+        Require(card is { Kind: CardKind.Scatter, XValues: [8, -4], Values: [20, 3],
+            Keys: ["beam-west", "beam-east"], PointSizes: [4, 12] },
+            "Scatter did not preserve the supplied X/Y, keys and sizes in pair order.");
+    }
 
     private static void CheckNames(GH_Component component, IEnumerable<IGH_Param> parameters, int nicknameLength)
     {

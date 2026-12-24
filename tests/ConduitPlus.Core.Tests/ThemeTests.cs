@@ -135,7 +135,7 @@ public sealed class ThemeTests
             tokens.Add(ColorRgba.Parse(theme.Ink).WithAlpha(0x29).ToHex()); // categorical swatch inset edge
             tokens.Add(ColorRgba.Parse(theme.Accent).Over(ColorRgba.Parse(theme.Surface), 0x55).ToHex()); // quartile strip, composited onto the surface
             var cards = Cards().Append(new CardSpec { Id = "title", Kind = CardKind.Title, Title = "Heading", Background = TitleBackground.Card }).Append(DistributionTests.PaintFixture())
-                .Concat(ColouredCards()).ToArray();
+                .Append(ScatterTests.PaintFixture()).Concat(ColouredCards()).ToArray();
             Assert.Equal(Enum.GetValues<CardKind>().Order(), cards.Select(c => c.Kind).Distinct().Order());
             foreach (var card in cards)
             {

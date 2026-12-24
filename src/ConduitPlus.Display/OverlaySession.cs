@@ -217,7 +217,7 @@ internal sealed partial class OverlaySession : IDisposable
             var prepared = _raster.Prepared;
             var hits = prepared.TryGetValue(layout.Id, out var p) && p.Capture.Spec.Rev == spec.Rev
                 ? p.Capture.Layout.HitRegions : CardMeasure.Hits(spec, Theme);
-            var hit = (spec.Kind == CardKind.Distribution ? Enumerable.Reverse(hits) : hits).FirstOrDefault(h => h.Contains((x - layout.X) / Unit, (y - layout.Y) / Unit));
+            var hit = (spec.Kind is CardKind.Distribution or CardKind.Scatter ? Enumerable.Reverse(hits) : hits).FirstOrDefault(h => h.Contains((x - layout.X) / Unit, (y - layout.Y) / Unit));
             return (layout.Id, hit?.Key ?? "");
         }
         return null;

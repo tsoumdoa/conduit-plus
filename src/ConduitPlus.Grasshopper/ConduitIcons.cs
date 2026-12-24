@@ -5,7 +5,7 @@ using System.Drawing.Drawing2D;
 namespace ConduitPlus.Grasshopper;
 
 /// <summary>Component artwork: one white glyph on the dark rounded tile shared with Panel+ and HopperFormat.</summary>
-public enum ComponentIcon { Metric, Bar, Line, Title, Text, Legend, KeyLegend, Table, Overlay, CanvasCard, Link, Scope, Rooms, Massing, Truss, ColourScale, ColourCategories, ColourPalette, CanvasOverlay, Labels, Distribution, TitleStyle }
+public enum ComponentIcon { Metric, Bar, Line, Title, Text, Legend, KeyLegend, Table, Overlay, CanvasCard, Link, Scope, Rooms, Massing, Truss, ColourScale, ColourCategories, ColourPalette, CanvasOverlay, Labels, Distribution, TitleStyle, Scatter }
 
 /// <summary>Draws the icons in a 24-unit grid (the plug-in logo in a 64-unit grid), so they stay crisp at any size.
 /// Only System.Drawing is used: tools/Generate-Icons.ps1 compiles this file to regenerate assets/icon.png.</summary>
@@ -61,6 +61,13 @@ public static class ConduitIcons
             case ComponentIcon.Distribution:
                 Line(g, Soft, W, 4.5f, 19, 19.5f, 19);
                 Bar(g, Ink, 3, 17, 6); Bar(g, Ink, 8, 17, 8); Bar(g, Ink, 13, 17, 10);
+                break;
+            case ComponentIcon.Scatter:
+                Lines(g, Ink, W * 0.8f, 4.5f, 4.5f, 4.5f, 19.5f, 19.5f, 19.5f);
+                Dot(g, Ink, 8, 15, 2.6f);
+                Dot(g, Ink, 12, 10, 3.6f);
+                Dot(g, Soft, 15, 14, 2.8f);
+                Dot(g, Ink, 18, 7, 3.2f);
                 break;
             case ComponentIcon.Line:
                 Lines(g, Ink, W * 0.8f, 4.5f, 4.5f, 4.5f, 19.5f, 19.5f, 19.5f);

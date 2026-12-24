@@ -37,6 +37,7 @@ public static class Tooltip
         }
         var index = Array.IndexOf(c.Keys, key);
         if (index < 0) return null;
+        if (c.Kind == CardKind.Scatter) return Scatter.Tooltip(c, index);
         if (c.Kind == CardKind.Metric) return [string.IsNullOrWhiteSpace(c.Title) ? key : c.Title, (c.Value ?? "—") + (string.IsNullOrEmpty(c.Unit) ? "" : " " + c.Unit)];
         if (c.Kind == CardKind.Legend && !c.Min.HasValue) return string.IsNullOrWhiteSpace(c.Labels[index]) ? null : [c.Labels[index]];
         if (c.Kind is not (CardKind.Bar or CardKind.Line)) return null;

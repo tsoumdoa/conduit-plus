@@ -87,6 +87,7 @@ public sealed class BrushState
     {
         CardKind.Table => c.Rows.Select(r => r.Key),
         CardKind.Distribution => c.Keys.Where((_, i) => c.Values[i].HasValue),
+        CardKind.Scatter => Scatter.PointIndices(c).Select(i => c.Keys[i]),
         CardKind.Metric or CardKind.Bar or CardKind.Line => c.Keys,
         CardKind.Legend when !c.Min.HasValue => c.Keys,
         _ => []

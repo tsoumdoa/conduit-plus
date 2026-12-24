@@ -5,7 +5,7 @@ authors:
 license: MIT
 description: >
   Viewport HUD cards for Rhino 8 and Grasshopper, with metrics, signed bars,
-  scrollable result tables and line charts rendered with GDI+.
+  scrollable result tables, line charts and interactive scatter plots.
 url: https://github.com/tsoumdoa/conduit-plus
 icon: icon.png
 keywords:

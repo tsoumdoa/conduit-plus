@@ -45,7 +45,7 @@ Pins are implemented as [Labels](design/labels.md), with Link keys, explicit 3D 
 ## Later (v1 interactive, from PLAN.md)
 - **Inputs.** Viewport controls bound to GH sliders/toggles (commit on release, one undo step).
 - **Inspector.** A docked panel for card settings and accessible controls.
-- **More cards.** Histogram, Scatter, Data quality.
+- **More cards.** Data quality. Scatter and Distribution (dots or histogram) are implemented.
 - **Peek and Recipes.** One-click dashboards.
 - **Several viewports per Overlay.** One Overlay drawing to more than one viewport at once; View picks one today.
 - **Gradient-aware Legend.** Reads a GH Gradient wire.

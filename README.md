@@ -3,7 +3,7 @@
 # Conduit+
 
 Conduit+ displays result cards over Rhino viewports and on the Grasshopper canvas: metrics,
-signed utilisation bars, scrollable tables, line charts, notes and legends. A shared C# painter
+signed utilisation bars, scrollable tables, line charts, scatter plots, notes and legends. A shared C# painter
 draws each dirty card into a GDI+ bitmap; a DisplayConduit composites the cached
 cards. Clean cards reuse their textures. Updates, hover and scrolling run
 synchronously on Rhino's UI thread.
@@ -351,6 +351,7 @@ the previous default labels are shortened. Custom nicknames and wires are kept.
 | Metric | Value, title, unit, optional slot and appended Decimals (0–12); unwired precision preserves digits, numeric text uses a true minus (−), nonnumeric text is unchanged, missing values display an em dash. Appended optional Key targets a member; Members (exactly one text-tree branch) turns it into a group and requires a single Value; appended optional **Colour** (C, index 7) adds an accent strip at the card's left edge. A Value list makes one card per item using native GH matching for Title/Unit/Key. |
 | Bar | Numeric values, optional labels (default 1…n) and stable keys (default labels; repeated labels use 1…n with a Remark), title (default “Bar”), optional threshold and slot. Unset Threshold uses the neutral theme data colour with no marker; a set threshold enables good/bad colouring for Below/Above; Within bars are neutral, only the part beyond the tolerance is red (Below/Above accept zero for deltas; Within needs a positive tolerance). Optional **Colours** (one colour for every bar, or one per bar) override **Scale** and Threshold status. Members supplies one branch per entry and requires explicit Keys. Old files retain generated M01… keys and stored threshold/title values. Appended inputs: **Good when** (G, index 8), right-click Below / Above / Within (unset Below; ≤ / ≥ threshold, or −Threshold ≤ value ≤ Threshold; equality is good); **Sort** (O, index 9), Original / Worst first / Best first; **Visible rows** (N, index 10), default 12, 0 = all, otherwise 1–200; **Scale** (R, index 11), taking a Legend output from Colour Scale to colour each bar by its value. Worst is highest for Below, lowest for Above, or largest \|value\| for Within, including without a threshold. Sort is stable, missing values last in sorted modes, and keys, colours, labels and group memberships stay together. Values share one number of decimals: what the most precise value needs at two places (up to six so small values keep two significant digits). Every value shows that many, so decimal points line up. The measured right-aligned column uses a true minus (−); integer-only data has no decimals. |
 | Distribution | Keyed values as stacked dots or a histogram, with optional Colour Scale fills, thresholds, and quartiles. |
+| Scatter | Paired X and Y values as selectable points, with optional labels, keys, colours, sizes and axis captions. |
 | Line | Ordered values (NaN leaves a gap), optional labels (1…n) and keys (default labels), title (default “Line”), optional threshold and slot, plus appended optional **Colour** (C, index 6) to tint the line and its derived area fill (unset uses the theme accent). A positive threshold, typed or wired, shows a band. Repeated labels with no Keys use 1…n with a Remark. |
 | Title | Title (default “Title”), optional Subtitle and multiline Description. Supply at least one text field. Position tl/tc/tr/bl/bc/br, Plain/Card background, shared text Colour, optional Fill and Style. See [Styling a Title](#styling-a-title). |
 | Title Style | Reusable appearance for Title. Right-click **Appearance** to set a value or **Style inputs** to expose individual inputs for wires. |
@@ -425,6 +426,31 @@ Numeric text accepts an optional sign, digits, optional dot fraction and optiona
 commas, grouping separators, percentages and units remain text. Keys and sorting retain raw values.
 
 Slot codes are `tl`, `tr`, `bl`, `br`, `lc`, `rc`. Set Slot by wire or right-click; otherwise each component’s first card takes the next automatic slot (cycling through six). Later solve iterations share that slot. Cards from each component stay together in input order within each slot.
+
+## Scatter
+
+Wire two equal-length number lists to **X** and **Y**. Scatter pairs the first X
+with the first Y, and so on. Each axis scales independently. Connect **Card** to
+**Overlay** or **Canvas Card**.
+
+For example, compare floor area and annual energy use for three rooms.
+
+| Labels | X (m²) | Y (kWh) | Keys |
+|---|---:|---:|---|
+| Studio | 32 | 2400 | R01 |
+| Office | 18 | 1700 | R02 |
+| Kitchen | 24 | 3100 | R03 |
+
+Use one list per column. Set **X axis** to “Area (m²)” and **Y axis** to
+“Energy (kWh)”. Right-click Scatter and open **Inputs** to show hidden inputs.
+**Colours** and **Sizes** each accept one value for all points or one per pair.
+Sizes are point diameters in pixels.
+
+For linked selection, send the same **Keys** to **Link** alongside the room
+geometry in the same order. Connect Link to the Overlay's **Links** input.
+Click the highest point to highlight the kitchen, or select the linked kitchen
+in Rhino to find its point. To share selection with a separate Canvas Card,
+wire the same [Scope](#shared-selection-scope) to both displays.
 
 ## Distribution
 
@@ -615,7 +641,7 @@ is best for a handful of categories.
 ## Cards on the Grasshopper canvas
 
 Place **Conduit+ → Display → Canvas Card** and connect the Card output from any
-Metric, Bar, Table, Line, Title, Text, Legend or Key Legend to **Cards**. One card
+Metric, Bar, Table, Line, Scatter, Distribution, Title, Text, Legend or Key Legend to **Cards**. One card
 looks and behaves as before. Several cards form a left-aligned column in input tree
 order, with an 8 px gap and each card's own width. Empty items are skipped with a
 warning; duplicate card IDs show once with a warning. Up to 12 unique valid cards

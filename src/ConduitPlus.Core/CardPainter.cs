@@ -64,6 +64,7 @@ public static class CardPainter
         }
         if (c.Kind == CardKind.Distribution) { DistributionPainter.Paint(canvas, c, t); return; }
         if (c.Kind == CardKind.Line) { LineCardPainter.Paint(canvas, c, t); return; }
+        if (c.Kind == CardKind.Scatter) { Scatter.Paint(canvas, c, t); return; }
         if (c.Kind == CardKind.Text)
         {
             var layout = TextMetrics.Layout(c, t);

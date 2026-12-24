@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 
 namespace ConduitPlus.Core;
 
-public enum CardKind { Metric, Bar, Table, Line, Text, Legend, Title, Distribution }
+public enum CardKind { Metric, Bar, Table, Line, Text, Legend, Title, Distribution, Scatter }
 public enum Slot { Tl, Tr, Bl, Br, Lc, Rc, Tc, Bc }
 public enum TitleBackground { Plain, Card }
 public sealed record TableRow(string Key, string?[] Cells);
@@ -35,6 +35,15 @@ public sealed record CardSpec
     public double? Min { get; init; }
     public double? Max { get; init; }
     public double?[] Values { get; init; } = [];
+    /// <summary>Scatter X coordinates, paired with the Y coordinates in Values.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double?[]? XValues { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double[]? PointSizes { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? XAxis { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? YAxis { get; init; }
     public string[] Labels { get; init; } = [];
     /// <summary>Optional per-row display text for categorical legends, separate from numeric chart Values.</summary>
     public string[] ValueLabels { get; init; } = [];
@@ -79,7 +88,7 @@ public sealed record CardSpec
     public override string ToString()
     {
         var title = string.IsNullOrWhiteSpace(Title) ? "Untitled" : Title;
-        var count = Kind switch { CardKind.Bar => $"{Values.Length} bars", CardKind.Line => $"{Values.Length} samples", CardKind.Table => $"{Rows.Length} rows", CardKind.Legend => $"{Colors.Length} colours", _ => null };
+        var count = Kind switch { CardKind.Bar => $"{Values.Length} bars", CardKind.Line => $"{Values.Length} samples", CardKind.Scatter => $"{Scatter.PointIndices(this).Count()} points", CardKind.Table => $"{Rows.Length} rows", CardKind.Legend => $"{Colors.Length} colours", _ => null };
         var slot = WiredSlot switch { Slot.Tl => "top left", Slot.Tr => "top right", Slot.Bl => "bottom left", Slot.Br => "bottom right", Slot.Lc => "left centre", Slot.Rc => "right centre", Slot.Tc => "top centre", Slot.Bc => "bottom centre", _ => "auto" };
         return string.Join(" · ", new[] { Kind.ToString(), title, count, slot }.Where(v => v is not null));
     }
@@ -107,7 +116,17 @@ public sealed record CardSpec
         if (!double.IsFinite(Width) || Width < 180 || Width > 1200) throw new ArgumentException("Width must be 180–1200 CSS pixels.");
         if (!double.IsFinite(Threshold) || (Threshold < 0 && !(Kind == CardKind.Bar && GoodWhen == BarGoodWhen.Within)) || (Kind is not (CardKind.Line or CardKind.Bar) && Threshold == 0)) throw new ArgumentException("Threshold must be positive and finite (Bar/Line also accept zero).");
         if (Values.Any(v => v.HasValue && !double.IsFinite(v.Value))) throw new ArgumentException("Use null for missing values; infinity/NaN are invalid.");
-        if (Kind is CardKind.Bar or CardKind.Line or CardKind.Distribution && (Values.Length != Keys.Length || Values.Length != Labels.Length)) throw new ArgumentException("Chart values, labels and keys must have equal lengths.");
+        if (Kind is CardKind.Bar or CardKind.Line or CardKind.Distribution or CardKind.Scatter && (Values.Length != Keys.Length || Values.Length != Labels.Length)) throw new ArgumentException("Chart values, labels and keys must have equal lengths.");
+        if (Kind == CardKind.Scatter)
+        {
+            if (XValues is null || XValues.Length != Values.Length) throw new ArgumentException("Scatter X and Y must have equal lengths.");
+            if (XValues.Any(v => v.HasValue && !double.IsFinite(v.Value))) throw new ArgumentException("Use null for missing values; infinity/NaN are invalid.");
+            if ((Colors.Length is not (0 or 1) && Colors.Length != Values.Length) || !Colors.All(IsHex))
+                throw new ArgumentException("Scatter needs one colour or one per pair, as #RRGGBB strings.");
+            if (PointSizes is { Length: > 0 } sizes && ((sizes.Length != 1 && sizes.Length != Values.Length) ||
+                sizes.Any(s => !double.IsFinite(s) || s < Scatter.MinSize || s > Scatter.MaxSize)))
+                throw new ArgumentException($"Scatter needs one size or one per pair, each between {Scatter.MinSize} and {Scatter.MaxSize}.");
+        }
         if (Kind == CardKind.Distribution)
         {
             if (Colors.Length != 0 && (Colors.Length != Values.Length || Colors.Any(color =>
@@ -337,12 +356,15 @@ public sealed class CardStore
             // Serialize only metadata. Bulk data has independent value equality, with an O(1)
             // shortcut exclusively for our own immutable arrays from an earlier snapshot.
             var content = CardJson.Serialize(input with { Rev = 0, Headers = [], Rows = [], Values = [],
-                Labels = [], Keys = [], Colors = [], ColorPositions = [], ValueLabels = [], Mapping = null, Thresholds = null });
+                Labels = [], Keys = [], Colors = [], ColorPositions = [], ValueLabels = [], Mapping = null, Thresholds = null,
+                XValues = null, PointSizes = null });
             _cards.TryGetValue(input.Id, out var old);
             var previous = old.Spec;
             var headers = Own(input.Headers, previous?.Headers);
             var rows = OwnRows(input.Rows, previous?.Rows);
             var values = Own(input.Values, previous?.Values, NullableDoubleContent);
+            var xValues = input.XValues is { } x ? Own(x, previous?.XValues, NullableDoubleContent) : null;
+            var pointSizes = input.PointSizes is { } sizes ? Own(sizes, previous?.PointSizes, DoubleContent) : null;
             var labels = Own(input.Labels, previous?.Labels);
             var keys = Own(input.Keys, previous?.Keys);
             var colors = Own(input.Colors, previous?.Colors);
@@ -352,11 +374,12 @@ public sealed class CardStore
                 SameMapping(input.Mapping, previous.Mapping) && SameThresholds(input.Thresholds, previous.Thresholds) &&
                 ReferenceEquals(headers, previous.Headers) && ReferenceEquals(rows, previous.Rows) &&
                 ReferenceEquals(values, previous.Values) && ReferenceEquals(labels, previous.Labels) &&
+                ReferenceEquals(xValues, previous.XValues) && ReferenceEquals(pointSizes, previous.PointSizes) &&
                 ReferenceEquals(keys, previous.Keys) && ReferenceEquals(colors, previous.Colors) &&
                 ReferenceEquals(positions, previous.ColorPositions) && ReferenceEquals(valueLabels, previous.ValueLabels)) continue;
             var snapshot = CardJson.Deserialize<CardSpec>(content) with { Rev = ++_revision, DistributionChoice = input.DistributionChoice,
                 Mapping = input.Mapping, Thresholds = input.Thresholds,
-                Headers = headers, Rows = rows, Values = values, Labels = labels, Keys = keys,
+                Headers = headers, Rows = rows, Values = values, XValues = xValues, PointSizes = pointSizes, Labels = labels, Keys = keys,
                 Colors = colors, ColorPositions = positions, ValueLabels = valueLabels };
             _cards[input.Id] = (content, snapshot);
             dirty.Add(snapshot);

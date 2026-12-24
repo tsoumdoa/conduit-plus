@@ -57,7 +57,7 @@ public static class CardMeasure
     public static Size2 Measure(CardSpec c, Theme t) => FormMeasure.Size(c, t, c.Form, TextMetrics.Measurer);
     // DataHits remain content/paint bounds. Interaction also includes the visible padding tick.
     public static double TickLeft(HitRegion row) => Math.Max(0, row.X - 6);
-    private static HitRegion Actionable(CardSpec c, HitRegion row) => c.Kind == CardKind.Line ? row :
+    private static HitRegion Actionable(CardSpec c, HitRegion row) => c.Kind is CardKind.Line or CardKind.Scatter ? row :
         row with { X = TickLeft(row), W = row.W + row.X - TickLeft(row) };
     public static HitRegion[] Hits(CardSpec c, Theme t) => c.Kind == CardKind.Distribution ? [.. Distribution.Hits(c, t), .. (Clear(c,t) is { } button ? new[] { button } : [])] : c.Kind == CardKind.Title ? [] : [.. DataHits(c, t).Select(h => Actionable(c, h)), .. LegendCardPainter.ThresholdHits(c, t), .. TableSort.Headers(c, t), .. (Clear(c, t) is { } clear ? new[] { clear } : [])];
     public static HitRegion[] DataHits(CardSpec c, Theme t) => c.Kind switch
@@ -68,6 +68,7 @@ public static class CardMeasure
         // Only visible rows are hit regions; region i is the i-th row on screen, not in the data.
         CardKind.Table => TableSort.Rows(c).Skip(TableScroll.Offset(c)).Take(TableScroll.Visible(c)).Select((row, i) => new HitRegion(row.Key, t.Padding, BodyTop + (i + 1) * t.RowHeight, c.Width - 2 * t.Padding, t.RowHeight)).ToArray(),
         CardKind.Line => LineCardPainter.Hits(c),
+        CardKind.Scatter => Scatter.Hits(c, t),
         CardKind.Legend when !c.Min.HasValue => LegendHits(c, t),
         _ => []
     };

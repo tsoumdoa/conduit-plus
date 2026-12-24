@@ -21,6 +21,7 @@ public static class FormMeasure
             CardKind.Bar => 48 + Math.Min(Math.Min(c.Values.Length, c.RowLimit), f.VisibleRows ?? int.MaxValue) * t.RowHeight,
             CardKind.Distribution => 170 + Distribution.Geometry(c, t).Plot.Y,
             CardKind.Line => f.Compact ? 140 : 220,
+            CardKind.Scatter => Scatter.Height(f),
             CardKind.Metric => f.Compact ? 48 : 92,
             CardKind.Legend => c.Min.HasValue ? (f.Compact ? LegendCardPainter.GradientCompactHeight : LegendCardPainter.GradientHeight) + LegendCardPainter.ThresholdHeight(c with { Form = f }, t) : 48 + TableScroll.Visible(c with { Form = f }) * t.RowHeight,
             _ => f.Compact ? text!.Top + Math.Min(2, text.Lines.Length) * text.LineHeight + t.Padding : text!.Height
@@ -250,7 +251,7 @@ public static class ViewportLayout
             foreach (var p in owners) zoom[p.Owner] = Math.Max(o.MinZoom, Snap(initial[p.Owner] * multiplier));
             fits = Fit(false);
         }
-        (CardKind Kind, int? Rows, string Name)[] compact = [(CardKind.Table,5,"Tables5"),(CardKind.Bar,10,"Bars10"),(CardKind.Legend,10,"Legends10"),(CardKind.Title,2,"TitleDescriptions2"),(CardKind.Line,null,"Line"),(CardKind.Legend,null,"GradientLegend"),(CardKind.Text,null,"Text2"),(CardKind.Metric,null,"Metric"),(CardKind.Bar,6,"Bars6"),(CardKind.Legend,6,"Legends6"),(CardKind.Table,3,"Tables3"),(CardKind.Title,0,"TitleDescriptions0")];
+        (CardKind Kind, int? Rows, string Name)[] compact = [(CardKind.Table,5,"Tables5"),(CardKind.Bar,10,"Bars10"),(CardKind.Legend,10,"Legends10"),(CardKind.Title,2,"TitleDescriptions2"),(CardKind.Line,null,"Line"),(CardKind.Scatter,null,"Scatter"),(CardKind.Legend,null,"GradientLegend"),(CardKind.Text,null,"Text2"),(CardKind.Metric,null,"Metric"),(CardKind.Bar,6,"Bars6"),(CardKind.Legend,6,"Legends6"),(CardKind.Table,3,"Tables3"),(CardKind.Title,0,"TitleDescriptions0")];
         if (o.EnableCompact) foreach (var step in compact)
         {
             if (fits) break;
