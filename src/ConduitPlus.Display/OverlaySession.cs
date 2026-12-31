@@ -286,10 +286,18 @@ internal sealed partial class OverlaySession : IDisposable
             {
                 // Transparent captures retain title ink prepared for the source view.
                 var rasterTheme = e.Display.IsInViewCapture ? ResolveTheme() : Theme;
-                _raster.Prepare(e.Display.IsInViewCapture ? Cards.Select(BrushPresentation.WithoutHover).ToArray() : Cards, rasterTheme, scale, force: e.Display.IsInViewCapture || _rasterHasCaptureState);
+                var cards = Cards;
+                if (e.Display.IsInViewCapture)
+                {
+                    // Hidden overflow can dwarf the view. Never rasterize it at export resolution.
+                    var visible = layouts.Select(l => l.Id).ToHashSet(StringComparer.Ordinal);
+                    cards = Cards.Where(c => visible.Contains(c.Id)).Select(BrushPresentation.WithoutHover).ToArray();
+                    CaptureRasterBudget.Check(cards.Select(c => CardMeasure.Measure(c, rasterTheme)), scale, Rendering.RasterDrawing.Margin(rasterTheme, scale));
+                }
+                _raster.Prepare(cards, rasterTheme, scale, force: e.Display.IsInViewCapture || _rasterHasCaptureState);
                 _rasterHasCaptureState = e.Display.IsInViewCapture;
             }
-            catch (Exception ex) when (ex is OutOfMemoryException or ArgumentException or System.ComponentModel.Win32Exception or OverflowException)
+            catch (Exception ex) when (ex is OutOfMemoryException or ArgumentException or System.Runtime.InteropServices.ExternalException or OverflowException)
             {
                 RhinoApp.WriteLine($"Conduit+ raster at {scale:0.##}× failed. {ex.Message}");
                 // A capture must never fall back to pixels containing transient hover.

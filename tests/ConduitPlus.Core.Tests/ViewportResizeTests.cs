@@ -163,6 +163,16 @@ public class ViewportResizeTests
     }
 
     [Fact]
+    public void CaptureBudgetCountsAllCardPixelsIncludingRoundedShadowMargins()
+    {
+        CaptureRasterBudget.Check([new(3840, 2160), new(3840, 2160)], 2, 0);
+        CaptureRasterBudget.Check([new(4096, 4096)], 2, 0);
+        Assert.Throws<ArgumentOutOfRangeException>(() => CaptureRasterBudget.Check([new(4096, 4096)], 2, 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => CaptureRasterBudget.Check([new(4096, 4096), new(1, 1)], 2, 0));
+        Assert.Throws<OverflowException>(() => CaptureRasterBudget.Check([new(4096, 4096)], int.MaxValue, 0));
+    }
+
+    [Fact]
     public void AnEmptyPictureLeavesTheViewLayoutAlone() =>
         Assert.Equal((1, new Size2(1900, 1800)), ViewportLayout.FitPicture(new(1900, 1800), new(0, 720)));
 }

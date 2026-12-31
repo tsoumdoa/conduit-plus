@@ -80,6 +80,33 @@ internal static class CompatibilityChecks
         Check(under.Releases == 0 && ReferenceEquals(menu, Menu()) && canvas.ActiveWidget is null, "A solve during a right-click cancels the menu but keeps the release."); Pump();
         Send(RightDown, row); Send(LeftUp, row); Send(RightUp, row);
         Check(under.Releases == 0 && canvas.ActiveWidget is null, "Another button's release does not end a right-click."); Menu()?.Close(); Pump();
+        // SendMessage does not set the physical left button. Seed the same accepted press as a
+        // real drag, then dispatch the second button and both releases through the canvas.
+        var otherDisplay = new Display(first);
+        CanvasOverlayHost.Publish(otherDisplay); Pump();
+        var controller = (CardInteractionController)Field(widget, "_interaction")!;
+        foreach (var rightFirst in new[] { true, false })
+        {
+            var frame = (CardInteractionFrame)widget.GetType().GetMethod("Frame", Members)!.Invoke(widget, [display])!;
+            var origin = frame.Cards.Single().Bounds;
+            var destination = ((CardInteractionFrame)widget.GetType().GetMethod("Frame", Members)!.Invoke(widget, [otherDisplay])!).Cards.Single().Bounds;
+            Point target = new((int)((destination.X + 10) * unit), (int)((destination.Y + 10) * unit));
+            var press = controller.Down(frame, new(origin.X + 10, origin.Y + 10), new(), CardModifiers.None, consumeBody: true);
+            Check(press.Response == CardResponse.Capture, "The first display owns the drag.");
+            widget.GetType().GetField("_gestureOwner", Members)!.SetValue(widget, display);
+            widget.GetType().GetField("_gestureFrame", Members)!.SetValue(widget, frame);
+            canvas.ActiveWidget = widget; canvas.Capture = true;
+            var previousMenu = Menu();
+            Send(RightDown, target);
+            Check(!controller.Active && controller.OwnsRelease && ReferenceEquals(Field(widget, "_gestureOwner"), display),
+                "A second press cancels against the original display, even over another card.");
+            Send(rightFirst ? RightUp : LeftUp, target);
+            Check(canvas.ActiveWidget == widget, "The first release does not give up the second button.");
+            Send(rightFirst ? LeftUp : RightUp, target);
+            Check(canvas.ActiveWidget is null && !controller.OwnsRelease && ReferenceEquals(previousMenu, Menu()),
+                "A chord consumes both releases without opening a menu.");
+        }
+        CanvasOverlayHost.Remove(otherDisplay); Pump();
         Send(RightDown, row); canvas.Document = second; Send(RightUp, row);
         Check(Menu() is null && canvas.ActiveWidget is null, "Switching tabs drops a pending right-click and the old document's menu.");
         Menu()?.Close(); canvas.Document = first; Pump(); first.RemoveObject(slider, false); Pump();
@@ -135,7 +162,11 @@ internal static class CompatibilityChecks
         var parts = size.Split('x').Select(int.Parse).ToArray();
         var theme = Theme.Paper with { Surface = "#FF00FF", Shadow = false };
         CardSpec Card(string id, Slot slot) => new() { Id = id, Kind = CardKind.Text, Text = id, Width = 300, WiredSlot = slot };
+        var wash = new Wash();
+        var order = Environment.GetEnvironmentVariable("CONDUITPLUS_TEST_WASH");
+        if (order == "first") wash.Enabled = true;
         OverlayManager.Set(doc, view, Guid.NewGuid(), [Card("a", Slot.Tl), Card("b", Slot.Br)], theme: theme);
+        if (order == "last") wash.Enabled = true;
         var session = ((Array)typeof(OverlayManager).GetMethod("InView", Members)!.Invoke(null, [doc, view])!).GetValue(0)!;
         var placed = (CardLayout[])typeof(OverlayManager).GetMethod("Placements", Members)!.Invoke(null, [session, false, null])!;
         if (!placed.Select(c => c.Id).Order().SequenceEqual(["a", "b"])) throw new InvalidOperationException("The view did not place both cards.");
@@ -148,13 +179,15 @@ internal static class CompatibilityChecks
         using var settings = new ViewCaptureSettings(view, new Size(parts[0], parts[1]), 96);
         using var image = ViewCapture.CaptureToBitmap(settings)
             ?? throw new InvalidOperationException("No bitmap.");
-        probe.Enabled = false;
+        probe.Enabled = false; wash.Enabled = false;
         Console.WriteLine($"View {source.Width}x{source.Height}, capture {image.Width}x{image.Height}. {probe.Seen}");
         var folder = Environment.GetEnvironmentVariable("CONDUITPLUS_RESULTS") ?? "."; Directory.CreateDirectory(folder);
         image.Save(Path.Combine(folder, $"external-{size}{(resized ? "-resized" : "")}.png"), ImageFormat.Png);
         // Rhino's own picture size reached the conduits, at the size asked for.
         if (image.Width != parts[0] || image.Height != parts[1] || !probe.Seen.EndsWith($"port {parts[0]}x{parts[1]}"))
             throw new InvalidOperationException("The capture or its screen port has another size.");
+        if (order is "first" or "last" && !wash.Drawn)
+            throw new InvalidOperationException("The isolation wash never ran.");
         var scale = Math.Min((double)parts[0] / source.Width, (double)parts[1] / source.Height);
         foreach (var card in placed)
         {
@@ -177,6 +210,23 @@ internal static class CompatibilityChecks
         return right < 0 ? Rectangle.Empty : Rectangle.FromLTRB(left, top, right + 1, bottom + 1);
     }
 
+    // Stand-in for DittoHopper isolation. Exercise both orders without installing a second plug-in.
+    private sealed class Wash : DisplayConduit
+    {
+        public bool Drawn;
+        protected override void PostDrawObjects(DrawEventArgs e)
+        {
+            Drawn = true;
+            e.Display.PushDepthWriting(false);
+            try
+            {
+                e.Display.PushDepthTesting(false);
+                try { e.Display.Draw2dRectangle(e.Viewport.Bounds, Color.Transparent, 0, Color.FromArgb(205, Color.Gray)); }
+                finally { e.Display.PopDepthTesting(); }
+            }
+            finally { e.Display.PopDepthWriting(); }
+        }
+    }
     private sealed class Probe : DisplayConduit
     {
         internal string Seen = "";

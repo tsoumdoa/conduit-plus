@@ -362,6 +362,16 @@ internal sealed class PinnedWidget : GH_Widget, IDisposable, ICanvasRasterOwner
     {
         if (_rightHeld && sender.ActiveWidget == this) return GH_ObjectResponse.Capture;
         if (_rightHeld) { _rightHeld = false; _menuCard = null; ReleaseCapture(); }
+        // A second press must not redirect a scroll rollback to the card beneath it.
+        // Keep both releases, in either order, without arming a context menu.
+        if (_interaction.OwnsRelease && e.Button == MouseButtons.Right)
+        {
+            Cancel(); ClearHover();
+            _rightHeld = true; _heldButton = MouseButtons.Right;
+            sender.Capture = true; _captureTimer.Start();
+            return GH_ObjectResponse.Capture;
+        }
+        if (_interaction.Active) return GH_ObjectResponse.Capture;
         var card = At(new(e.ControlX, e.ControlY));
         if (card is null || sender.IsActiveInteraction || (sender.ActiveWidget is { } other && other != this)) return GH_ObjectResponse.Ignore;
         if (e.Button == MouseButtons.Right && MenuModifiersNone && !_interaction.Active && !_interaction.OwnsRelease)
@@ -417,8 +427,18 @@ internal sealed class PinnedWidget : GH_Widget, IDisposable, ICanvasRasterOwner
     {
         if (_rightHeld)
         {
-            if (e.Button != MouseButtons.Right && e.Button != _heldButton) return GH_ObjectResponse.Capture;
-            var pressed = _menuCard; _rightHeld = false; _menuCard = null; ReleaseCapture();
+            if (e.Button != MouseButtons.Right && e.Button != _heldButton)
+            {
+                if (e.Button == MouseButtons.Left && _interaction.OwnsRelease)
+                {
+                    _interaction.Up(_gestureFrame, Logical(e), ControlPoint(e), Modifiers, enabled: false);
+                    _gestureOwner = null;
+                }
+                return GH_ObjectResponse.Capture;
+            }
+            var pressed = _menuCard; _rightHeld = false; _menuCard = null;
+            if (_interaction.OwnsRelease) return GH_ObjectResponse.Capture;
+            ReleaseCapture();
             Point point = new(e.ControlX, e.ControlY);
             if (pressed is not null && At(point) is { } card && card.Display == pressed.Display && card.Spec.Id == pressed.Spec.Id) ShowMenu(sender, card, point);
             return GH_ObjectResponse.Release;
