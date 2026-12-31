@@ -144,6 +144,8 @@ internal sealed class PinnedWidget : GH_Widget, IDisposable, ICanvasRasterOwner
     private Point? _hoverPoint;
     // A right press this widget owns until its release, even after the card's menu is no longer wanted.
     private bool _rightHeld;
+    // The button really down: macOS reports a Control-click as a right press, but holds the left button.
+    private MouseButtons _heldButton;
     private ScreenCard? _menuCard;
     private ContextMenuStrip? _menu;
     public override string Name => "Conduit+ cards";
@@ -365,7 +367,9 @@ internal sealed class PinnedWidget : GH_Widget, IDisposable, ICanvasRasterOwner
         if (e.Button == MouseButtons.Right && MenuModifiersNone && !_interaction.Active && !_interaction.OwnsRelease)
         {
             // Own the release too: GH otherwise offers it to the object under the card, or opens its canvas menu.
-            ClearHover(); _rightHeld = true; _menuCard = card; sender.Capture = true; _captureTimer.Start();
+            ClearHover(); _rightHeld = true; _menuCard = card;
+            _heldButton = HostInput.IsMac && (HostInput.MouseButtons & MouseButtons.Right) == 0 ? MouseButtons.Left : MouseButtons.Right;
+            sender.Capture = true; _captureTimer.Start();
             return GH_ObjectResponse.Capture;
         }
         if (!_accepting || card.Display.Disabled || !card.Display.BrushEnabled)
@@ -413,7 +417,7 @@ internal sealed class PinnedWidget : GH_Widget, IDisposable, ICanvasRasterOwner
     {
         if (_rightHeld)
         {
-            if (e.Button != MouseButtons.Right && !HostInput.IsMac) return GH_ObjectResponse.Capture;
+            if (e.Button != MouseButtons.Right && e.Button != _heldButton) return GH_ObjectResponse.Capture;
             var pressed = _menuCard; _rightHeld = false; _menuCard = null; ReleaseCapture();
             Point point = new(e.ControlX, e.ControlY);
             if (pressed is not null && At(point) is { } card && card.Display == pressed.Display && card.Spec.Id == pressed.Spec.Id) ShowMenu(sender, card, point);
@@ -428,8 +432,6 @@ internal sealed class PinnedWidget : GH_Widget, IDisposable, ICanvasRasterOwner
         if (e.KeyCode != Keys.Escape || !_interaction.Active) return GH_ObjectResponse.Ignore;
         Cancel(); return GH_ObjectResponse.Handled;
     }, GH_ObjectResponse.Release);
-    // A macOS Control-click arrives as a right press, but the system counts its button as the left one.
-    private static bool RightButtonDown => HostInput.IsMac ? HostInput.AnyButtonDown : (HostInput.MouseButtons & MouseButtons.Right) != 0;
     private void CheckCapture(object? sender, EventArgs e) => Safe(() =>
     {
         if (_interaction.Active && (!GestureEligible || _canvas?.ActiveWidget != this || _canvas.Capture != true)) Cancel();
@@ -438,7 +440,7 @@ internal sealed class PinnedWidget : GH_Widget, IDisposable, ICanvasRasterOwner
             // A release outside the control may not be dispatched by GH. Do not leave an idle active widget.
             _interaction.Up(new([]), new(), new(), CardModifiers.None, enabled: false); ReleaseCapture(); _gestureOwner = null;
         }
-        if (_rightHeld && !RightButtonDown) { _rightHeld = false; _menuCard = null; ReleaseCapture(); }
+        if (_rightHeld && (HostInput.MouseButtons & _heldButton) == 0) { _rightHeld = false; _menuCard = null; ReleaseCapture(); }
     });
     private void ReleaseCapture()
     {
