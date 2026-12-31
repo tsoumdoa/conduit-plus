@@ -361,7 +361,7 @@ internal sealed class PinnedWidget : GH_Widget, IDisposable, ICanvasRasterOwner
     public override GH_ObjectResponse RespondToMouseDown(GH_Canvas sender, GH_CanvasMouseEvent e) => Safe(() =>
     {
         if (_rightHeld && sender.ActiveWidget == this) return GH_ObjectResponse.Capture;
-        _rightHeld = false; _menuCard = null;
+        if (_rightHeld) { _rightHeld = false; _menuCard = null; ReleaseCapture(); }
         var card = At(new(e.ControlX, e.ControlY));
         if (card is null || sender.IsActiveInteraction || (sender.ActiveWidget is { } other && other != this)) return GH_ObjectResponse.Ignore;
         if (e.Button == MouseButtons.Right && MenuModifiersNone && !_interaction.Active && !_interaction.OwnsRelease)

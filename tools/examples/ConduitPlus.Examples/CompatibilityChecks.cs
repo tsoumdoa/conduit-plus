@@ -60,6 +60,10 @@ internal static class CompatibilityChecks
         Move(row); Check(Hovered() is null, "Another tool's canvas interaction ends the hover.");
         canvas.ActiveInteraction = null;
 
+        CanvasOverlayHost.Invalidate(); Pump(); Move(row); hovered = Hovered() == "B";
+        SendMessage(canvas.Handle, MouseMove, 1, (row.Y << 16) | row.X); // The left button is down, dragging something else.
+        Check(hovered && Hovered() is null, "Dragging across a card ends its hover.");
+
         // A right-click belongs to the card from press to release, whatever lies under it.
         var slider = new Grasshopper.Kernel.Special.GH_NumberSlider(); var under = new Under(slider); slider.Attributes = under;
         first.AddObject(slider, false); under.Bounds = new(canvas.Viewport.UnprojectPoint(new PointF(row.X - 40, row.Y - 40)), new(80 / canvas.Viewport.Zoom, 80 / canvas.Viewport.Zoom)); Pump();
