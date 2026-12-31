@@ -132,4 +132,47 @@ public class ViewportResizeTests
         var empty = Solve([], 1600, 900);
         Assert.Null(ViewportLayout.Reanchor(empty, new(1600, 900), new(400, 300)).Chip);
     }
+
+    [Theory]
+    [InlineData(1280, 720)] // HopperCode's default capture of a taller view
+    [InlineData(3800, 3600)] // exactly twice the view
+    [InlineData(1900, 1800)]
+    [InlineData(600, 2000)]
+    public void CardsStayWholeAndAnchoredInAPictureOfAnotherSize(double width, double height)
+    {
+        Size2 view = new(1900, 1800), picture = new(width, height);
+        CardSpec[] cards = [Metric("tl", Slot.Tl), Metric("tr", Slot.Tr), Metric("bl", Slot.Bl), Metric("br", Slot.Br)];
+        var frame = Solve(cards, view.Width, view.Height);
+        var (scale, target) = ViewportLayout.FitPicture(view, picture);
+        var fitted = ViewportLayout.Reanchor(frame, view, target);
+        Assert.Equal(Math.Min(width / 1900, height / 1800), scale);
+        foreach (var (before, after) in frame.Placements.Zip(fitted.Placements))
+        {
+            var right = before.Slot is Slot.Tr or Slot.Br; var bottom = before.Slot is Slot.Bl or Slot.Br;
+            Assert.True(after.X >= 0 && after.Y >= 0 && (after.X + after.Width) * scale <= width + 1e-6 && (after.Y + after.Height) * scale <= height + 1e-6);
+            // The gap to each card's own corner scales with the card.
+            Assert.Equal(scale * (right ? view.Width - before.X : before.X), right ? width - after.X * scale : after.X * scale, 6);
+            Assert.Equal(scale * (bottom ? view.Height - before.Y : before.Y), bottom ? height - after.Y * scale : after.Y * scale, 6);
+        }
+        for (var i = 0; i < 4; i++) for (var j = 0; j < i; j++)
+        {
+            CardPlacement a = fitted.Placements[i], b = fitted.Placements[j];
+            Assert.False(Overlap(new(a.X, a.Y, a.Width, a.Height), new(b.X, b.Y, b.Width, b.Height)));
+        }
+        if (picture == view) Assert.Same(frame, fitted);
+    }
+
+    [Fact]
+    public void CaptureBudgetCountsAllCardPixelsIncludingRoundedShadowMargins()
+    {
+        CaptureRasterBudget.Check([new(3840, 2160), new(3840, 2160)], 2, 0);
+        CaptureRasterBudget.Check([new(4096, 4096)], 2, 0);
+        Assert.Throws<ArgumentOutOfRangeException>(() => CaptureRasterBudget.Check([new(4096, 4096)], 2, 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => CaptureRasterBudget.Check([new(4096, 4096), new(1, 1)], 2, 0));
+        Assert.Throws<OverflowException>(() => CaptureRasterBudget.Check([new(4096, 4096)], int.MaxValue, 0));
+    }
+
+    [Fact]
+    public void AnEmptyPictureLeavesTheViewLayoutAlone() =>
+        Assert.Equal((1, new Size2(1900, 1800)), ViewportLayout.FitPicture(new(1900, 1800), new(0, 720)));
 }

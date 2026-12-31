@@ -39,11 +39,28 @@ public sealed class TableRasterTests
                         // Pixel equality proves the real renderer drew every already-fitted string.
                         CardPainter.Paint(new NoImplicitEllipsis(canvas, graphics), card, Theme.Paper);
                     }
-                    Assert.True(Pixels(actual).AsSpan().SequenceEqual(Pixels(expected)), $"Unexpected GDI trimming: {source.Headers.Length} columns, width {width}, scale {scale}");
+                    if (!Pixels(actual).AsSpan().SequenceEqual(Pixels(expected)))
+                        Assert.Fail($"Unexpected GDI trimming: {source.Headers.Length} columns, width {width}, scale {scale}. {Evidence(card, scale, actual, expected)}");
                 }
             }
         }
         finally { TextMetrics.Measurer = previous; }
+    }
+
+    // A mismatch here has been seen once and not reproduced. Say where it is and whether the renderer repeats it, so the
+    // next occurrence tells real trimming (same place, repeatable) from a transient GDI+ or font difference.
+    private static string Evidence(CardSpec card, double scale, Bitmap actual, Bitmap expected)
+    {
+        var folder = Path.Combine(AppContext.BaseDirectory, "raster-failures");
+        Directory.CreateDirectory(folder);
+        var name = FormattableString.Invariant($"{card.Headers.Length}-{card.Width}-{scale}");
+        actual.Save(Path.Combine(folder, name + "-actual.png")); expected.Save(Path.Combine(folder, name + "-expected.png"));
+        byte[] a = Pixels(actual), b = Pixels(expected);
+        var changed = Enumerable.Range(0, a.Length / 4).Where(i => !a.AsSpan(i * 4, 4).SequenceEqual(b.AsSpan(i * 4, 4))).ToArray();
+        int[] xs = changed.Select(i => i % actual.Width).ToArray(), ys = changed.Select(i => i / actual.Width).ToArray();
+        using var again = RasterDrawing.Render(card, Theme.Paper, scale);
+        return $"{changed.Length} pixels differ in x {xs.Min()}-{xs.Max()}, y {ys.Min()}-{ys.Max()}; rendering again gives " +
+            (Pixels(again).AsSpan().SequenceEqual(a) ? "the same" : Pixels(again).AsSpan().SequenceEqual(b) ? "the expected" : "a third") + $" picture. Images: {folder}";
     }
 
     private static byte[] Pixels(Bitmap bitmap)

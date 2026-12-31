@@ -276,6 +276,16 @@ modifiers, including across displays wired to the same Scope. Use
 PNG capture and vector PDF include settled labels for visible Overlays,
 retain selection and omit hover. **Copy card as image** remains card-only.
 
+Rhino's ViewCapture and other plug-ins or scripts (HopperCode, for example) capture the
+view at any size. Cards are then scaled together to fit the picture and keep their corners.
+These captures include cards and selected-member highlights, but not labels, hover,
+tooltips, the overflow chip or an enlarged card; use Conduit+ capture for labels.
+
+Only visible cards are rendered at capture resolution. If their 32-bit bitmaps, including
+shadows, would exceed 256 MiB for one overlay, Conduit+ reports the problem in Rhino.
+An external capture omits that overlay's cards and ConduitPlusCapture refuses the PNG.
+Reduce the resolution and retry. Rhino's image and GPU textures use additional memory.
+
 ## Canvas Overlay
 
 Use **Conduit+ → Display → Canvas Overlay** for cards that stay fixed in the Grasshopper

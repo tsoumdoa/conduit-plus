@@ -37,8 +37,11 @@ internal static class Program
     private static int Run(string[] args)
     {
         string[] options = ["/nosplash", "/notemplate", "/scheme=ConduitPlusExamples", .. args.Contains("--safe") ? new[] { "/safemode" } : []];
-        using var core = new Rhino.Runtime.InProcess.RhinoCore(options, Rhino.Runtime.InProcess.WindowStyle.Hidden);
+        var compatibility = args.Contains("--widget-checks") || args.Contains("--external-capture");
+        // A hidden main window still waits behind Rhino's licence notice; no window at all doesn't.
+        using var core = new Rhino.Runtime.InProcess.RhinoCore(options, compatibility ? Rhino.Runtime.InProcess.WindowStyle.NoWindow : Rhino.Runtime.InProcess.WindowStyle.Hidden);
         Console.WriteLine($"Rhino {Rhino.RhinoApp.Version}, .NET {Environment.Version}");
+        if (compatibility) return Compatibility(args);
         if (args.Contains("--colour-checks"))
         {
             core.InvokeInHostContext(() => { ColourHostChecks.Run(); return true; });
@@ -64,6 +67,27 @@ internal static class Program
             Dashboard.Stop(); view.Close(); core.DoEvents();
             Console.WriteLine("Overlay and floating viewport disposed; shutting down RhinoCore.");
         }
+    }
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int Compatibility(string[] args)
+    {
+        try
+        {
+            if (args.Contains("--widget-checks")) CompatibilityChecks.Widgets();
+            else
+            {
+                var doc = Rhino.RhinoDoc.ActiveDoc ?? Rhino.RhinoDoc.Create(null);
+                var view = doc.Views.Add("Capture", Rhino.Display.DefinedViewportProjection.Perspective, new System.Drawing.Rectangle(0, 0, 1900, 1800), true)
+                    ?? throw new InvalidOperationException("Could not create viewport.");
+                doc.Views.ActiveView = view;
+                view.MainViewport.Size = new(1900, 1800); // A view without a window starts empty.
+                CompatibilityChecks.ExternalCapture(doc, view, args[Array.IndexOf(args, "--external-capture") + 1], args.Contains("--resized"));
+            }
+            Console.WriteLine("Example workload completed successfully.");
+            return 0;
+        }
+        catch (Exception e) { Console.Error.WriteLine(e); return 1; }
+        finally { Dashboard.Stop(); Console.WriteLine("Checks finished; shutting down RhinoCore."); }
     }
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern bool SetDllDirectory(string path);
 }
