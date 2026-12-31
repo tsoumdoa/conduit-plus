@@ -53,7 +53,7 @@ public sealed class TableRasterTests
     {
         var folder = Path.Combine(AppContext.BaseDirectory, "raster-failures");
         Directory.CreateDirectory(folder);
-        var name = $"{card.Headers.Length}-{card.Width}-{scale}";
+        var name = FormattableString.Invariant($"{card.Headers.Length}-{card.Width}-{scale}");
         actual.Save(Path.Combine(folder, name + "-actual.png")); expected.Save(Path.Combine(folder, name + "-expected.png"));
         byte[] a = Pixels(actual), b = Pixels(expected);
         var changed = Enumerable.Range(0, a.Length / 4).Where(i => !a.AsSpan(i * 4, 4).SequenceEqual(b.AsSpan(i * 4, 4))).ToArray();

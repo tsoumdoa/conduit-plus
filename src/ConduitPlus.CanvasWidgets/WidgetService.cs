@@ -178,7 +178,7 @@ internal sealed class PinnedWidget : GH_Widget, IDisposable, ICanvasRasterOwner
     {
         if (_canvas is not { } canvas) return [];
         var rectangles = new List<Rect2>();
-        foreach (var fixedWidget in canvas.Widgets.OfType<GH_CanvasWidget_FixedObject>())
+        foreach (var fixedWidget in canvas.Widgets.OfType<GH_CanvasWidget_FixedObject>().ToArray())
         {
             try
             {
@@ -328,7 +328,7 @@ internal sealed class PinnedWidget : GH_Widget, IDisposable, ICanvasRasterOwner
         try
         {
             var local = new PointF(canvas.Viewport.UnprojectX(point.X), canvas.Viewport.UnprojectY(point.Y));
-            return canvas.Widgets.Any(w => !ReferenceEquals(w, this) && Covers(w, point, local));
+            return canvas.Widgets.ToArray().Any(w => !ReferenceEquals(w, this) && Covers(w, point, local));
         }
         finally { _checkingOtherWidgets = false; }
     }
@@ -413,7 +413,7 @@ internal sealed class PinnedWidget : GH_Widget, IDisposable, ICanvasRasterOwner
     {
         if (_rightHeld)
         {
-            if (e.Button != MouseButtons.Right) return GH_ObjectResponse.Capture;
+            if (e.Button != MouseButtons.Right && !HostInput.IsMac) return GH_ObjectResponse.Capture;
             var pressed = _menuCard; _rightHeld = false; _menuCard = null; ReleaseCapture();
             Point point = new(e.ControlX, e.ControlY);
             if (pressed is not null && At(point) is { } card && card.Display == pressed.Display && card.Spec.Id == pressed.Spec.Id) ShowMenu(sender, card, point);
@@ -428,6 +428,8 @@ internal sealed class PinnedWidget : GH_Widget, IDisposable, ICanvasRasterOwner
         if (e.KeyCode != Keys.Escape || !_interaction.Active) return GH_ObjectResponse.Ignore;
         Cancel(); return GH_ObjectResponse.Handled;
     }, GH_ObjectResponse.Release);
+    // A macOS Control-click arrives as a right press, but the system counts its button as the left one.
+    private static bool RightButtonDown => HostInput.IsMac ? HostInput.AnyButtonDown : (HostInput.MouseButtons & MouseButtons.Right) != 0;
     private void CheckCapture(object? sender, EventArgs e) => Safe(() =>
     {
         if (_interaction.Active && (!GestureEligible || _canvas?.ActiveWidget != this || _canvas.Capture != true)) Cancel();
@@ -436,7 +438,7 @@ internal sealed class PinnedWidget : GH_Widget, IDisposable, ICanvasRasterOwner
             // A release outside the control may not be dispatched by GH. Do not leave an idle active widget.
             _interaction.Up(new([]), new(), new(), CardModifiers.None, enabled: false); ReleaseCapture(); _gestureOwner = null;
         }
-        if (_rightHeld && (HostInput.MouseButtons & MouseButtons.Right) == 0) { _rightHeld = false; _menuCard = null; ReleaseCapture(); }
+        if (_rightHeld && !RightButtonDown) { _rightHeld = false; _menuCard = null; ReleaseCapture(); }
     });
     private void ReleaseCapture()
     {
@@ -516,10 +518,10 @@ internal sealed class PinnedWidget : GH_Widget, IDisposable, ICanvasRasterOwner
     private void CaptureChanged(object? sender, EventArgs e) { if (_canvas?.Capture != true) Safe(Cancel); }
     private void MouseLeft(object? sender, EventArgs e) => Safe(ClearHover);
     // GH offers moves only to an idle widget that contains the point, so it never reports the pointer leaving a card
-    // for the canvas, or another tool's interaction starting over one.
+    // for the canvas, or another tool's drag or interaction starting over one.
     private void PointerMoved(object? sender, MouseEventArgs e)
     {
-        if (_hoverPoint is not null) Safe(() => { if (_canvas?.IsActiveInteraction == true || At(e.Location) is null) ClearHover(); });
+        if (_hoverPoint is not null) Safe(() => { if (e.Button != MouseButtons.None || _canvas?.IsActiveInteraction == true || At(e.Location) is null) ClearHover(); });
     }
     private void Navigation(object? sender, MouseEventArgs e)
     {

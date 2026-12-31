@@ -64,7 +64,7 @@ internal static class CompatibilityChecks
         Check(ReferenceEquals(first.FindAttribute(canvas.Viewport.UnprojectPoint(row), false), under), "The probe object lies under the card.");
         Send(RightDown, row); Move(row); Send(RightUp, row);
         // Windows closes the menu at once here, because this process is never in front. Ask the widget which one it opened.
-        var menu = Menu(); CloseMenus();
+        var menu = Menu(); Menu()?.Close();
         Check(menu?.Items[0].Text == "Copy card as image", "A right-click opens the card's menu.");
         Check(under.Releases == 0 && canvas.ActiveWidget is null, "The object under a card never sees the right-click's release.");
         Send(RightDown, row); Send(RightUp, empty);
@@ -73,10 +73,10 @@ internal static class CompatibilityChecks
         Send(RightDown, row); CanvasOverlayHost.Publish(display); widget.GetType().GetMethod("Changed", Members)!.Invoke(widget, [true]); Send(RightUp, row);
         Check(under.Releases == 0 && ReferenceEquals(menu, Menu()) && canvas.ActiveWidget is null, "A solve during a right-click cancels the menu but keeps the release."); Pump();
         Send(RightDown, row); Send(LeftUp, row); Send(RightUp, row);
-        Check(under.Releases == 0 && canvas.ActiveWidget is null, "Another button's release does not end a right-click."); CloseMenus(); Pump();
+        Check(under.Releases == 0 && canvas.ActiveWidget is null, "Another button's release does not end a right-click."); Menu()?.Close(); Pump();
         Send(RightDown, row); canvas.Document = second; Send(RightUp, row);
         Check(Menu() is null && canvas.ActiveWidget is null, "Switching tabs drops a pending right-click and the old document's menu.");
-        CloseMenus(); canvas.Document = first; Pump(); first.RemoveObject(slider, false); Pump();
+        Menu()?.Close(); canvas.Document = first; Pump(); first.RemoveObject(slider, false); Pump();
 
         // Panel+ open menus and Draw rely on both halves of this.
         var peer = new Peer(); canvas.Widgets.Add(peer);
@@ -97,8 +97,10 @@ internal static class CompatibilityChecks
         {
             Move(row); canvas.Document = second; Pump();
             Check(Cards().Count == 0 && Hovered() is null && canvas.ActiveWidget is null && !canvas.Capture, "Switching tabs withdraws cards, hover and capture.");
-            canvas.Document = null; CanvasOverlayHost.Publish(display); Pump();
-            Check(widget.Visible, "A canvas without a document keeps the widget healthy. " + display.Notices());
+            // A component in no document reports the same null document as an empty canvas.
+            var orphan = new Orphan(display); canvas.Document = null; CanvasOverlayHost.Publish(orphan); Pump();
+            CanvasOverlayHost.Remove(orphan);
+            Check(widget.Visible && Cards().Count == 0, "A canvas without a document keeps the widget healthy. " + display.Notices());
             canvas.Document = first; Pump();
             Check(Cards().Count == 1, "Returning to the tab shows the cards again.");
             first.Context = GH_DocumentContext.Close; Pump();
@@ -141,7 +143,8 @@ internal static class CompatibilityChecks
             ?? throw new InvalidOperationException("No bitmap.");
         probe.Enabled = false;
         Console.WriteLine($"View {source.Width}x{source.Height}, capture {image.Width}x{image.Height}. {probe.Seen}");
-        image.Save(Path.Combine(Environment.GetEnvironmentVariable("CONDUITPLUS_RESULTS") ?? ".", $"external-{size}{(resized ? "-resized" : "")}.png"), ImageFormat.Png);
+        var folder = Environment.GetEnvironmentVariable("CONDUITPLUS_RESULTS") ?? "."; Directory.CreateDirectory(folder);
+        image.Save(Path.Combine(folder, $"external-{size}{(resized ? "-resized" : "")}.png"), ImageFormat.Png);
         // Rhino's own picture size reached the conduits, at the size asked for.
         if (image.Width != parts[0] || image.Height != parts[1] || !probe.Seen.EndsWith($"port {parts[0]}x{parts[1]}"))
             throw new InvalidOperationException("The capture or its screen port has another size.");
@@ -204,9 +207,16 @@ internal static class CompatibilityChecks
         protected override void Render(GH_Canvas canvas, Graphics graphics, GH_CanvasChannel channel) { }
         public override GH_ObjectResponse RespondToMouseUp(GH_Canvas sender, GH_CanvasMouseEvent e) { Releases++; return GH_ObjectResponse.Handled; }
     }
-    private static void CloseMenus()
+    private sealed class Orphan(ICanvasOverlayDisplay inner) : Grasshopper.Kernel.Special.GH_NumberSlider, ICanvasOverlayDisplay
     {
-        foreach (var menu in ((System.Collections.IEnumerable)typeof(ToolStripManager).GetProperty("ToolStrips", Members)!.GetValue(null)!).OfType<ToolStripDropDown>().Where(m => m.Visible).ToArray()) menu.Close();
+        public Guid OwnerId { get; } = Guid.NewGuid();
+        public object? Document => null;
+        public CanvasCardState State => inner.State;
+        public Theme Theme => inner.Theme;
+        public bool Disabled => false;
+        public bool CardsVisible => true;
+        public bool BrushEnabled => true;
+        public void SetNotice(string kind, string? message, bool error = false) => inner.SetNotice(kind, message, error);
     }
     private sealed class Peer : GH_Widget
     {

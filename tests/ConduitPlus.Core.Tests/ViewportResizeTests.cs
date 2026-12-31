@@ -149,6 +149,7 @@ public class ViewportResizeTests
         foreach (var (before, after) in frame.Placements.Zip(fitted.Placements))
         {
             var right = before.Slot is Slot.Tr or Slot.Br; var bottom = before.Slot is Slot.Bl or Slot.Br;
+            Assert.True(after.X >= 0 && after.Y >= 0 && (after.X + after.Width) * scale <= width + 1e-6 && (after.Y + after.Height) * scale <= height + 1e-6);
             // The gap to each card's own corner scales with the card.
             Assert.Equal(scale * (right ? view.Width - before.X : before.X), right ? width - after.X * scale : after.X * scale, 6);
             Assert.Equal(scale * (bottom ? view.Height - before.Y : before.Y), bottom ? height - after.Y * scale : after.Y * scale, 6);
