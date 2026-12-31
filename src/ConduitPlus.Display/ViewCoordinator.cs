@@ -90,20 +90,20 @@ public static partial class OverlayManager
         c.Timer.Stop();
         if (c.Size != size || c.Dpi != dpi) c.Timer.Start();
     }
-    private static ViewportSolution CurrentFrame(RhinoView view, ViewCoordinator c)
+    private static ViewportSolution CurrentFrame(RhinoView view, ViewCoordinator c, Size2? target = null)
     {
         // Input may arrive before the first draw after maximize/restore or a viewport layout change.
         CheckFrame(view.Document, view, c);
-        return ViewportLayout.Reanchor(c.Frame!, c.Size, new(view.MainViewport.Size.Width, view.MainViewport.Size.Height));
+        return ViewportLayout.Reanchor(c.Frame!, c.Size, target ?? new(view.MainViewport.Size.Width, view.MainViewport.Size.Height));
     }
-    internal static CardLayout[] Placements(OverlaySession session, bool includeShown = true)
+    internal static CardLayout[] Placements(OverlaySession session, bool includeShown = true, Size2? target = null)
     {
         if (!session.Visible) return [];
         ViewportSolution frame;
         if (Sessions.Values.Contains(session))
         {
             var c = Coordinator(session.Document, session.View);
-            frame = CurrentFrame(session.View, c);
+            frame = CurrentFrame(session.View, c, target);
         }
         else
         {

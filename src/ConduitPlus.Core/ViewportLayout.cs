@@ -94,6 +94,15 @@ public static class ViewportLayout
         };
     }
 
+    /// <summary>Fit a view's cards into a picture of any size: one scale for every card, and the picture's size at that
+    /// scale to reanchor into. Neither side is smaller than the view, so cards keep their distance and never crop.</summary>
+    public static (double Scale, Size2 Viewport) FitPicture(Size2 view, Size2 picture)
+    {
+        if (view.Width <= 0 || view.Height <= 0 || picture.Width <= 0 || picture.Height <= 0) return (1, view);
+        var scale = Math.Min(picture.Width / view.Width, picture.Height / view.Height);
+        return (scale, new(Math.Max(view.Width, picture.Width / scale), Math.Max(view.Height, picture.Height / scale)));
+    }
+
     private static ViewportSolution Solve(LayoutRequest r, bool bands)
     {
         var o = r.Options;

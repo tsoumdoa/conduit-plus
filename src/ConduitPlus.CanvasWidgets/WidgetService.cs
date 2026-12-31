@@ -42,6 +42,8 @@ public sealed class WidgetService : IDisposable
             if (sender is GH_Canvas canvas)
             {
                 if (_widgets.Remove(canvas, out var previous)) previous.Dispose();
+                // GH announces only its editor's canvases through CanvasCreated; release the others too.
+                canvas.Disposed -= CanvasDisposed; canvas.Disposed += CanvasDisposed;
                 widget.Attach(canvas); _widgets.Add(canvas, widget);
             }
             e.AddWidget(widget);
@@ -140,6 +142,8 @@ internal sealed class PinnedWidget : GH_Widget, IDisposable, ICanvasRasterOwner
     private readonly Bitmap _icon = MakeIcon();
     private readonly ConduitPlus.Platform.UiTimer _captureTimer = new(30);
     private Point? _hoverPoint;
+    private ScreenCard? _menuCard;
+    private ContextMenuStrip? _menu;
     public override string Name => "Conduit+ cards";
     public override string Description => "Cards pinned to this Grasshopper canvas window";
     public override Bitmap Icon_24x24 => _icon;
@@ -153,12 +157,13 @@ internal sealed class PinnedWidget : GH_Widget, IDisposable, ICanvasRasterOwner
         if (_canvas == value) return;
         Detach(); Owner = value; _canvas = value;
         value.DocumentChanged += DocumentChanged; value.MouseCaptureChanged += CaptureChanged;
-        value.MouseLeave += MouseLeft; value.MouseWheel += Navigation; value.MouseDown += Navigation;
+        value.MouseLeave += MouseLeft; value.MouseWheel += Navigation; value.MouseDown += Navigation; value.MouseMove += PointerMoved;
         value.SizeChanged += GeometryChanged; value.DpiChangedAfterParent += GeometryChanged; value.ViewportChanged += Navigated;
         value.Disposed += CanvasDisposed;
         _captureTimer.Tick += CheckCapture; CanvasRasterCache.Register(this); ObserveDocument();
     }
-    private ICanvasOverlayDisplay[] Displays => CanvasOverlayHost.Displays.Where(d => ReferenceEquals(d.Document, _canvas?.Document) && (d is not IGH_DocumentObject obj || _canvas!.Document.Objects.Contains(obj))).OrderBy(d => d.OwnerId.ToString("N"), StringComparer.Ordinal).ToArray();
+    // No document means no displays: a component outside any document also reports null.
+    private ICanvasOverlayDisplay[] Displays => _canvas?.Document is not { } document ? [] : CanvasOverlayHost.Displays.Where(d => ReferenceEquals(d.Document, document) && (d is not IGH_DocumentObject obj || document.Objects.Contains(obj))).OrderBy(d => d.OwnerId.ToString("N"), StringComparer.Ordinal).ToArray();
     private ICanvasOverlayDisplay[] ShownDisplays => Displays.Where(d => d.CardsVisible).ToArray();
     private bool Eligible => Visible && _canvas is { IsDisposed: false, DrawingMode: GH_CanvasMode.Control } && _canvas.Document is { Context: not (GH_DocumentContext.Close or GH_DocumentContext.Unloaded) };
     // Every GH canvas gets this widget. Without a Canvas Overlay here, and nothing left to clear, it has no work to do.
@@ -316,9 +321,15 @@ internal sealed class PinnedWidget : GH_Widget, IDisposable, ICanvasRasterOwner
         try
         {
             var local = new PointF(canvas.Viewport.UnprojectX(point.X), canvas.Viewport.UnprojectY(point.Y));
-            return canvas.Widgets.Any(w => !ReferenceEquals(w, this) && w.Visible && w.Contains(point, local));
+            return canvas.Widgets.Any(w => !ReferenceEquals(w, this) && Covers(w, point, local));
         }
         finally { _checkingOtherWidgets = false; }
+    }
+    private static bool Covers(IGH_Widget widget, Point point, PointF local)
+    {
+        // Another plug-in's failure must not reach Safe, which would withdraw every card for good.
+        try { return widget.Visible && widget.Contains(point, local); }
+        catch (Exception error) { System.Diagnostics.Debug.WriteLine(error); return false; }
     }
     private ScreenCard? At(Point point) => Eligible && _geometryValid && !OtherWidgetAt(point)
         ? _cards.LastOrDefault(c => c.Display.CardsVisible && Displays.Contains(c.Display) && c.Transform.Contains(new(point.X, point.Y))) : null;
@@ -340,27 +351,15 @@ internal sealed class PinnedWidget : GH_Widget, IDisposable, ICanvasRasterOwner
     }
     public override GH_ObjectResponse RespondToMouseDown(GH_Canvas sender, GH_CanvasMouseEvent e) => Safe(() =>
     {
+        if (_menuCard is not null && sender.ActiveWidget == this) return GH_ObjectResponse.Capture;
+        _menuCard = null;
         var card = At(new(e.ControlX, e.ControlY));
         if (card is null || sender.IsActiveInteraction || (sender.ActiveWidget is { } other && other != this)) return GH_ObjectResponse.Ignore;
-        if (e.Button == MouseButtons.Right && MenuModifiersNone)
+        if (e.Button == MouseButtons.Right && MenuModifiersNone && !_interaction.Active && !_interaction.OwnsRelease)
         {
-            var menu = new ContextMenuStrip();
-            menu.Items.Add("Copy card as image", null, (_, _) => Safe(() =>
-            {
-                // Re-read on click: a solve may update or remove the card while the menu is open.
-                var current = _cards.LastOrDefault(c => c.Display == card.Display && c.Spec.Id == card.Spec.Id && c.Display.CardsVisible && Displays.Contains(c.Display));
-                var error = current is null ? "Could not copy card as image: the card is no longer shown." : null;
-                if (current is not null) CardClipboard.TryCopy([current.Spec], current.Theme, out error);
-                if (error is not null) global::Rhino.RhinoApp.WriteLine(error);
-            }));
-            menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("Find Canvas Overlay component", null, (_, _) =>
-            {
-                if (card.Display is GH_Component component) { component.Attributes.Selected = true; sender.Viewport.MidPoint = component.Attributes.Pivot; sender.Invalidate(); }
-            });
-            menu.Items.Add("Hide pinned cards", null, (_, _) => Visible = false);
-            menu.Closed += (_, _) => menu.Dispose(); menu.Show(sender, new Point(e.ControlX, e.ControlY));
-            return GH_ObjectResponse.Handled;
+            // Own the release too: GH otherwise offers it to the object under the card, or opens its canvas menu.
+            ClearHover(); _menuCard = card; sender.Capture = true;
+            return GH_ObjectResponse.Capture;
         }
         if (!_accepting || card.Display.Disabled || !card.Display.BrushEnabled)
             return e.Button == MouseButtons.Left && Modifiers == CardModifiers.None ? GH_ObjectResponse.Handled : GH_ObjectResponse.Ignore;
@@ -373,8 +372,29 @@ internal sealed class PinnedWidget : GH_Widget, IDisposable, ICanvasRasterOwner
         }
         return Apply(result);
     }, GH_ObjectResponse.Ignore);
+    private void ShowMenu(GH_Canvas sender, ScreenCard card, Point point)
+    {
+        // Keep it until the next one: Windows can close a menu while it is still opening, and Show would then fail on a disposed menu.
+        _menu?.Dispose(); var menu = _menu = new ContextMenuStrip();
+        menu.Items.Add("Copy card as image", null, (_, _) => Safe(() =>
+        {
+            // Re-read on click: a solve may update or remove the card while the menu is open.
+            var current = _cards.LastOrDefault(c => c.Display == card.Display && c.Spec.Id == card.Spec.Id && c.Display.CardsVisible && Displays.Contains(c.Display));
+            var error = current is null ? "Could not copy card as image: the card is no longer shown." : null;
+            if (current is not null) CardClipboard.TryCopy([current.Spec], current.Theme, out error);
+            if (error is not null) global::Rhino.RhinoApp.WriteLine(error);
+        }));
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Find Canvas Overlay component", null, (_, _) =>
+        {
+            if (card.Display is GH_Component component) { component.Attributes.Selected = true; sender.Viewport.MidPoint = component.Attributes.Pivot; sender.Invalidate(); }
+        });
+        menu.Items.Add("Hide pinned cards", null, (_, _) => Visible = false);
+        menu.Show(sender, point);
+    }
     public override GH_ObjectResponse RespondToMouseMove(GH_Canvas sender, GH_CanvasMouseEvent e) => Safe(() =>
     {
+        if (_menuCard is not null && sender.ActiveWidget == this) return GH_ObjectResponse.Capture;
         if (_interaction.Active)
             return Apply(_interaction.Move(_gestureFrame, Logical(e), ControlPoint(e), Modifiers, GestureEligible));
         if (_accepting && e.Button == MouseButtons.None && Modifiers == CardModifiers.None && !sender.IsActiveInteraction) { _hoverPoint = new(e.ControlX, e.ControlY); RefreshHover(); }
@@ -384,6 +404,13 @@ internal sealed class PinnedWidget : GH_Widget, IDisposable, ICanvasRasterOwner
     private bool GestureEligible => Eligible && _gestureOwner is { CardsVisible: true, Disabled: false, BrushEnabled: true } owner && Displays.Contains(owner);
     public override GH_ObjectResponse RespondToMouseUp(GH_Canvas sender, GH_CanvasMouseEvent e) => Safe(() =>
     {
+        if (_menuCard is { } pressed)
+        {
+            if (e.Button != MouseButtons.Right) return GH_ObjectResponse.Capture;
+            _menuCard = null; Point point = new(e.ControlX, e.ControlY);
+            if (At(point) is { } card && card.Display == pressed.Display && card.Spec.Id == pressed.Spec.Id) ShowMenu(sender, card, point);
+            return GH_ObjectResponse.Release;
+        }
         var response = Apply(_interaction.Up(_gestureFrame, Logical(e), ControlPoint(e), Modifiers, e.Button == MouseButtons.Left, GestureEligible));
         _gestureOwner = null; _hoverPoint = new(e.ControlX, e.ControlY); RefreshHover(); return response;
     }, GH_ObjectResponse.Release);
@@ -411,7 +438,7 @@ internal sealed class PinnedWidget : GH_Widget, IDisposable, ICanvasRasterOwner
             _canvas.Capture = false;
         }
     }
-    private void Cancel() { Apply(_interaction.Cancel()); _gestureOwner?.State.CancelHover(); ReleaseCapture(); }
+    private void Cancel() { _menuCard = null; Apply(_interaction.Cancel()); _gestureOwner?.State.CancelHover(); ReleaseCapture(); }
     private void ClearHover()
     {
         _hoverPoint = null;
@@ -474,8 +501,16 @@ internal sealed class PinnedWidget : GH_Widget, IDisposable, ICanvasRasterOwner
     private void DocumentChanged(GH_Canvas sender, GH_CanvasDocumentChangedEventArgs e) => Safe(() => { Withdraw(); ObserveDocument(); Changed(true); });
     private void CaptureChanged(object? sender, EventArgs e) { if (_canvas?.Capture != true) Safe(Cancel); }
     private void MouseLeft(object? sender, EventArgs e) => Safe(ClearHover);
+    // GH offers moves only to an idle widget that contains the point, so it never reports the pointer leaving a card
+    // for the canvas, or another tool's interaction starting over one.
+    private void PointerMoved(object? sender, MouseEventArgs e)
+    {
+        if (_hoverPoint is not null) Safe(() => { if (_canvas?.IsActiveInteraction == true || At(e.Location) is null) ClearHover(); });
+    }
     private void Navigation(object? sender, MouseEventArgs e)
     {
+        // Runs after GH has dispatched the press that is waiting to open a card's menu.
+        if (_menuCard is not null && e.Button == MouseButtons.Right) return;
         if (e.Delta != 0 || e.Button != MouseButtons.Left || (Modifiers & CardModifiers.Alt) != 0) Safe(() => { Cancel(); ClearHover(); });
     }
     private void Navigated(object? sender, GH_CanvasViewportChangedEventArgs e) => Safe(() => { Cancel(); ClearHover(); });
@@ -518,7 +553,7 @@ internal sealed class PinnedWidget : GH_Widget, IDisposable, ICanvasRasterOwner
             if (_canvas is { } c)
             {
                 c.DocumentChanged -= DocumentChanged; c.MouseCaptureChanged -= CaptureChanged; c.MouseLeave -= MouseLeft;
-                c.MouseWheel -= Navigation; c.MouseDown -= Navigation; c.SizeChanged -= GeometryChanged;
+                c.MouseWheel -= Navigation; c.MouseDown -= Navigation; c.MouseMove -= PointerMoved; c.SizeChanged -= GeometryChanged;
                 c.DpiChangedAfterParent -= GeometryChanged; c.ViewportChanged -= Navigated; c.Disposed -= CanvasDisposed;
             }
             if (_document is { } document) { document.ObjectsDeleted -= ObjectsDeleted; document.ContextChanged -= ContextChanged; }
@@ -529,7 +564,7 @@ internal sealed class PinnedWidget : GH_Widget, IDisposable, ICanvasRasterOwner
     {
         if (_disposed) return;
         try { Detach(); }
-        finally { _disposed = true; _captureTimer.Dispose(); _icon.Dispose(); }
+        finally { _disposed = true; _captureTimer.Dispose(); _icon.Dispose(); _menu?.Dispose(); }
     }
     private sealed record ScreenCard(ICanvasOverlayDisplay Display, CardSpec Spec, Theme Theme, double Scale, PinnedRasterKey Key, Bitmap Image, PinnedHitTransform Transform);
     private static Bitmap MakeIcon()

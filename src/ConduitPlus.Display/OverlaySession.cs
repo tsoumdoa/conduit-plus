@@ -273,12 +273,9 @@ internal sealed partial class OverlaySession : IDisposable
         // Display-mode background edits need not raise Rhino's UI appearance event.
         if (!e.Display.IsInViewCapture) ResolveDrawTheme();
         if (!floatingOnly && highlights) DrawHighlights(e.Display, !e.Display.IsInViewCapture);
-        var size = e.Viewport.Size;
-        var scale = Unit * (e.Display.IsInViewCapture ? CaptureMultiplier : 1);
-        // Rhino's viewport Size remains the source view size during ViewCapture.
-        var viewport = e.Display.IsInViewCapture ? new Size2(View.MainViewport.Size.Width * CaptureMultiplier, View.MainViewport.Size.Height * CaptureMultiplier) : new Size2(size.Width, size.Height);
-        var multiplier = e.Display.IsInViewCapture ? CaptureMultiplier : 1;
-        var layouts = OverlayManager.Placements(this, !e.Display.IsInViewCapture).Where(l => floatingOnly ? l.Id == OverlayManager.ShownId(this) : l.Id != OverlayManager.ShownId(this)).Select(l => l with { X = l.X * multiplier, Y = l.Y * multiplier, W = l.W * multiplier, H = l.H * multiplier });
+        var (multiplier, target) = e.Display.IsInViewCapture ? CaptureFit(e.Viewport) : (1, null);
+        var scale = Unit * multiplier;
+        var layouts = OverlayManager.Placements(this, !e.Display.IsInViewCapture, target).Where(l => floatingOnly ? l.Id == OverlayManager.ShownId(this) : l.Id != OverlayManager.ShownId(this)).Select(l => l with { X = l.X * multiplier, Y = l.Y * multiplier, W = l.W * multiplier, H = l.H * multiplier });
         // Synchronous GDI+ work only. A target-scale ViewCapture paints fresh pixels here,
         // including direct captures; the next screen draw lazily restores screen resolution.
         if (_raster.Scale != scale || e.Display.IsInViewCapture || _rasterHasCaptureState)
@@ -322,6 +319,13 @@ internal sealed partial class OverlaySession : IDisposable
         if (!e.Display.IsInViewCapture && OverlayManager.ShownId(this) is { } shownId && layouts.FirstOrDefault(l => l.Id == shownId) is { } shownLayout)
             e.Display.Draw2dRectangle(new System.Drawing.Rectangle((int)shownLayout.X, (int)shownLayout.Y, (int)shownLayout.W, (int)shownLayout.H), ConduitPlus.Rendering.GdiCanvas.ParseColor(Theme.Accent), 2, System.Drawing.Color.Transparent);
         FrameCount++;
+    }
+    /// <summary>Other plug-ins and scripts capture at any size. Rhino's viewport Size stays the view's own during a
+    /// ViewCapture, while its screen port is the picture's.</summary>
+    private (double Scale, Size2? Viewport) CaptureFit(RhinoViewport viewport)
+    {
+        if (CaptureMultiplier != 1 || !viewport.GetScreenPort(out var left, out var right, out var bottom, out var top, out _, out _)) return (CaptureMultiplier, null);
+        return ViewportLayout.FitPicture(ViewSize, new(Math.Abs(right - left), Math.Abs(bottom - top)));
     }
     private void DrawHighlights(DisplayPipeline display, bool includeHover)
     {
