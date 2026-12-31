@@ -325,7 +325,7 @@ internal sealed partial class OverlaySession : IDisposable
     private (double Scale, Size2? Viewport) CaptureFit(RhinoViewport viewport)
     {
         if (CaptureMultiplier != 1 || !viewport.GetScreenPort(out var left, out var right, out var bottom, out var top, out _, out _)) return (CaptureMultiplier, null);
-        return ViewportLayout.FitPicture(ViewSize, new(Math.Abs(right - left), Math.Abs(bottom - top)));
+        return ViewportLayout.FitPicture(OverlayManager.FrameSize(this), new(Math.Abs(right - left), Math.Abs(bottom - top)));
     }
     private void DrawHighlights(DisplayPipeline display, bool includeHover)
     {

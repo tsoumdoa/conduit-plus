@@ -81,7 +81,7 @@ internal static class Program
                     ?? throw new InvalidOperationException("Could not create viewport.");
                 doc.Views.ActiveView = view;
                 view.MainViewport.Size = new(1900, 1800); // A view without a window starts empty.
-                CompatibilityChecks.ExternalCapture(doc, view, args[Array.IndexOf(args, "--external-capture") + 1]);
+                CompatibilityChecks.ExternalCapture(doc, view, args[Array.IndexOf(args, "--external-capture") + 1], args.Contains("--resized"));
             }
             Console.WriteLine("Example workload completed successfully.");
             return 0;

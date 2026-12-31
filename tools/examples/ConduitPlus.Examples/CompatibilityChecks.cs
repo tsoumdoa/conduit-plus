@@ -19,7 +19,7 @@ using Rhino.Display;
 internal static class CompatibilityChecks
 {
     private const BindingFlags Members = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
-    private const int MouseMove = 0x200, RightDown = 0x204, RightUp = 0x205;
+    private const int MouseMove = 0x200, LeftUp = 0x202, RightDown = 0x204, RightUp = 0x205;
 
     internal static void Widgets()
     {
@@ -50,7 +50,9 @@ internal static class CompatibilityChecks
         Point row = new((int)(body.X + (hit.X + hit.W / 2) * unit), (int)(body.Y + (hit.Y + hit.H / 2) * unit)), empty = new(1200, 1400);
 
         Move(row); Check(Hovered() == "B", "Moving over a row hovers it.");
-        Move(row); Move(empty); Check(Hovered() is null, "Leaving a card for the canvas ends its hover.");
+        // Hovering schedules a rebuild. Finish it, so only the leave can end the hover.
+        CanvasOverlayHost.Invalidate(); Pump(); Move(row); var hovered = Hovered() == "B";
+        Move(empty); Check(hovered && Hovered() is null, "Leaving a card for the canvas ends its hover.");
 
         Move(row); canvas.ActiveInteraction = new Busy(canvas);
         Move(row); Check(Hovered() is null, "Another tool's canvas interaction ends the hover.");
@@ -67,8 +69,13 @@ internal static class CompatibilityChecks
         Check(under.Releases == 0 && canvas.ActiveWidget is null, "The object under a card never sees the right-click's release.");
         Send(RightDown, row); Send(RightUp, empty);
         Check(ReferenceEquals(menu, Menu()) && canvas.ActiveWidget is null, "Releasing off the card opens no menu.");
-        Send(RightDown, row); canvas.Document = second; Pump(); Send(RightUp, row);
-        Check(ReferenceEquals(menu, Menu()) && canvas.ActiveWidget is null, "Switching tabs drops a pending right-click.");
+        // A solve republishes the display while the button is down.
+        Send(RightDown, row); CanvasOverlayHost.Publish(display); widget.GetType().GetMethod("Changed", Members)!.Invoke(widget, [true]); Send(RightUp, row);
+        Check(under.Releases == 0 && ReferenceEquals(menu, Menu()) && canvas.ActiveWidget is null, "A solve during a right-click cancels the menu but keeps the release."); Pump();
+        Send(RightDown, row); Send(LeftUp, row); Send(RightUp, row);
+        Check(under.Releases == 0 && canvas.ActiveWidget is null, "Another button's release does not end a right-click."); CloseMenus(); Pump();
+        Send(RightDown, row); canvas.Document = second; Send(RightUp, row);
+        Check(Menu() is null && canvas.ActiveWidget is null, "Switching tabs drops a pending right-click and the old document's menu.");
         CloseMenus(); canvas.Document = first; Pump(); first.RemoveObject(slider, false); Pump();
 
         // Panel+ open menus and Draw rely on both halves of this.
@@ -81,6 +88,10 @@ internal static class CompatibilityChecks
         var survived = Contains(row);
         Check(survived && widget.Visible && Cards().Count == 1, "A failing peer widget does not withdraw the cards. " + display.Notices());
         canvas.Widgets.Remove(peer);
+
+        var broken = new BrokenFixed(); canvas.Widgets.Add(broken); CanvasOverlayHost.Invalidate(); Pump();
+        Check(widget.Visible && Cards().Count == 1 && display.Notices().Length == 0, "A failing docked widget does not withdraw the cards. " + display.Notices());
+        canvas.Widgets.Remove(broken); Pump();
 
         if (widget.Visible)
         {
@@ -111,32 +122,49 @@ internal static class CompatibilityChecks
     }
 
     /// <summary>A ViewCapture made the way HopperCode (or any script) makes one, without ConduitPlusCapture.</summary>
-    internal static void ExternalCapture(RhinoDoc doc, RhinoView view, string size)
+    internal static void ExternalCapture(RhinoDoc doc, RhinoView view, string size, bool resized)
     {
         var parts = size.Split('x').Select(int.Parse).ToArray();
         var theme = Theme.Paper with { Surface = "#FF00FF", Shadow = false };
         CardSpec Card(string id, Slot slot) => new() { Id = id, Kind = CardKind.Text, Text = id, Width = 300, WiredSlot = slot };
         OverlayManager.Set(doc, view, Guid.NewGuid(), [Card("a", Slot.Tl), Card("b", Slot.Br)], theme: theme);
-        var probe = new Probe { Enabled = true };
+        var session = ((Array)typeof(OverlayManager).GetMethod("InView", Members)!.Invoke(null, [doc, view])!).GetValue(0)!;
+        var placed = (CardLayout[])typeof(OverlayManager).GetMethods(Members).Single(m => m.Name == "Placements").Invoke(null, BindingFlags.OptionalParamBinding, null, [session, .. Enumerable.Repeat(Type.Missing, typeof(OverlayManager).GetMethods(Members).Single(m => m.Name == "Placements").GetParameters().Length - 1)], null)!;
         var source = view.MainViewport.Size;
-        // The ViewCapture instance other tools use returns nothing for a view without a window; this draws the same conduits.
-        using var settings = new ViewCaptureSettings(view, new Size(parts[0], parts[1]), 96) { RasterMode = true };
+        // A capture right after a resize uses the layout that has not settled yet.
+        if (resized) view.MainViewport.Size = new(640, 360);
+        var probe = new Probe { Enabled = true };
+        // The ViewCapture instance other tools use returns nothing for a view without a window. This draws the same conduits;
+        // raster mode would leave foreground bitmaps out here.
+        using var settings = new ViewCaptureSettings(view, new Size(parts[0], parts[1]), 96);
         using var image = ViewCapture.CaptureToBitmap(settings)
             ?? throw new InvalidOperationException("No bitmap.");
         probe.Enabled = false;
         Console.WriteLine($"View {source.Width}x{source.Height}, capture {image.Width}x{image.Height}. {probe.Seen}");
-        image.Save(Path.Combine(Environment.GetEnvironmentVariable("CONDUITPLUS_RESULTS") ?? ".", $"external-{size}.png"), ImageFormat.Png);
-        var columns = new List<int>(); var rows = new List<int>();
-        for (var y = 0; y < image.Height; y += 2)
-            for (var x = 0; x < image.Width; x += 2)
-                if (image.GetPixel(x, y) is { R: 255, G: 0, B: 255 }) { columns.Add(x); rows.Add(y); }
-        if (columns.Count == 0) throw new InvalidOperationException("The capture has no cards.");
-        // The same margin on every side means both corner cards are whole and anchored to the picture.
-        int left = columns.Min(), right = image.Width - 1 - columns.Max(), top = rows.Min(), bottom = image.Height - 1 - rows.Max();
-        Console.WriteLine($"Card margins: left {left}, right {right}, top {top}, bottom {bottom}.");
-        if (left < 2 || Math.Abs(left - right) > 6 || top < 2 || bottom < 2)
-            throw new InvalidOperationException("Cards are cropped or not anchored to the captured picture.");
+        image.Save(Path.Combine(Environment.GetEnvironmentVariable("CONDUITPLUS_RESULTS") ?? ".", $"external-{size}{(resized ? "-resized" : "")}.png"), ImageFormat.Png);
+        // Rhino's own picture size reached the conduits, at the size asked for.
+        if (image.Width != parts[0] || image.Height != parts[1] || !probe.Seen.EndsWith($"port {parts[0]}x{parts[1]}"))
+            throw new InvalidOperationException("The capture or its screen port has another size.");
+        var scale = Math.Min((double)parts[0] / source.Width, (double)parts[1] / source.Height);
+        foreach (var card in placed)
+        {
+            var end = card.Id == "b";
+            var x = end ? image.Width - (source.Width - card.X) * scale : card.X * scale; var y = end ? image.Height - (source.Height - card.Y) * scale : card.Y * scale;
+            var found = Magenta(image, end);
+            Console.WriteLine($"Card {card.Id}: expected {x:0},{y:0} {card.W * scale:0}x{card.H * scale:0}, drawn {found}.");
+            if (Math.Abs(found.Left - x) > 5 || Math.Abs(found.Top - y) > 5 || Math.Abs(found.Right - x - card.W * scale) > 5 || Math.Abs(found.Bottom - y - card.H * scale) > 5)
+                throw new InvalidOperationException($"Card {card.Id} is cropped, missing, resized or away from its corner.");
+        }
         Console.WriteLine("External capture passed.");
+    }
+
+    private static Rectangle Magenta(Bitmap image, bool end)
+    {
+        int left = int.MaxValue, top = int.MaxValue, right = -1, bottom = -1;
+        for (var y = end ? image.Height / 2 : 0; y < (end ? image.Height : image.Height / 2); y++)
+            for (var x = end ? image.Width / 2 : 0; x < (end ? image.Width : image.Width / 2); x++)
+                if (image.GetPixel(x, y) is { R: 255, G: 0, B: 255 }) { left = Math.Min(left, x); top = Math.Min(top, y); right = Math.Max(right, x); bottom = Math.Max(bottom, y); }
+        return right < 0 ? Rectangle.Empty : Rectangle.FromLTRB(left, top, right + 1, bottom + 1);
     }
 
     private sealed class Probe : DisplayConduit
@@ -146,7 +174,7 @@ internal static class CompatibilityChecks
         {
             if (!e.Display.IsInViewCapture) return;
             e.Viewport.GetScreenPort(out var l, out var r, out var b, out var t, out _, out _);
-            Seen += $"[port {l},{t}..{r},{b}; Viewport.Size {e.Viewport.Size}; bounds {e.Viewport.Bounds}; frame buffer {e.Display.FrameBuffer?.Size.ToString() ?? "-"}]";
+            Seen += $"; port {Math.Abs(r - l)}x{Math.Abs(b - t)}";
         }
     }
 
@@ -189,6 +217,18 @@ internal static class CompatibilityChecks
         public override bool Visible { get; set; } = true;
         public override void Render(GH_Canvas canvas) { }
         public override bool Contains(Point control, PointF canvas) => Test(control, canvas);
+    }
+    private sealed class BrokenFixed : GH_CanvasWidget_FixedObject
+    {
+        public override string Name => "Broken";
+        public override string Description => "A docked widget that fails";
+        public override Bitmap Icon_24x24 => null!;
+        public override bool Visible { get => true; set { } }
+        public override Size Size => throw new InvalidOperationException("docked failure");
+        public override SizeF Ratio { get => new(1, 1); set { } }
+        public override int Padding => 0;
+        public override bool Contains(Point control, PointF canvas) => false;
+        protected override void Render_Internal(GH_Canvas canvas, Point controlAnchor, PointF canvasAnchor, Rectangle controlFrame, RectangleF canvasFrame) { }
     }
     private sealed class Busy(GH_Canvas canvas) : Grasshopper.GUI.Canvas.Interaction.GH_AbstractInteraction(canvas, new GH_CanvasMouseEvent(canvas.Viewport, new MouseEventArgs(MouseButtons.None, 0, 0, 0, 0)));
 

@@ -96,6 +96,8 @@ public static partial class OverlayManager
         CheckFrame(view.Document, view, c);
         return ViewportLayout.Reanchor(c.Frame!, c.Size, target ?? new(view.MainViewport.Size.Width, view.MainViewport.Size.Height));
     }
+    /// <summary>The view size the cards were last laid out for. It trails the live size while a resize settles.</summary>
+    internal static Size2 FrameSize(OverlaySession session) => Sessions.Values.Contains(session) ? Coordinator(session.Document, session.View).Size : session.ViewSize;
     internal static CardLayout[] Placements(OverlaySession session, bool includeShown = true, Size2? target = null)
     {
         if (!session.Visible) return [];
