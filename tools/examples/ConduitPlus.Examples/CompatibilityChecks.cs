@@ -52,7 +52,9 @@ internal static class CompatibilityChecks
         Move(row); Check(Hovered() == "B", "Moving over a row hovers it.");
         // Hovering schedules a rebuild. Finish it, so only the leave can end the hover.
         CanvasOverlayHost.Invalidate(); Pump(); Move(row); var hovered = Hovered() == "B";
-        Move(empty); Check(hovered && Hovered() is null, "Leaving a card for the canvas ends its hover.");
+        var repainted = false; void Repainted(object? sender, InvalidateEventArgs e) => repainted = true;
+        canvas.Invalidated += Repainted; Move(empty); canvas.Invalidated -= Repainted;
+        Check(hovered && Hovered() is null && repainted, "Leaving a card for the canvas ends its hover and repaints it.");
 
         Move(row); canvas.ActiveInteraction = new Busy(canvas);
         Move(row); Check(Hovered() is null, "Another tool's canvas interaction ends the hover.");
@@ -131,7 +133,8 @@ internal static class CompatibilityChecks
         CardSpec Card(string id, Slot slot) => new() { Id = id, Kind = CardKind.Text, Text = id, Width = 300, WiredSlot = slot };
         OverlayManager.Set(doc, view, Guid.NewGuid(), [Card("a", Slot.Tl), Card("b", Slot.Br)], theme: theme);
         var session = ((Array)typeof(OverlayManager).GetMethod("InView", Members)!.Invoke(null, [doc, view])!).GetValue(0)!;
-        var placed = (CardLayout[])typeof(OverlayManager).GetMethods(Members).Single(m => m.Name == "Placements").Invoke(null, BindingFlags.OptionalParamBinding, null, [session, .. Enumerable.Repeat(Type.Missing, typeof(OverlayManager).GetMethods(Members).Single(m => m.Name == "Placements").GetParameters().Length - 1)], null)!;
+        var placed = (CardLayout[])typeof(OverlayManager).GetMethod("Placements", Members)!.Invoke(null, [session, false, null])!;
+        if (!placed.Select(c => c.Id).Order().SequenceEqual(["a", "b"])) throw new InvalidOperationException("The view did not place both cards.");
         var source = view.MainViewport.Size;
         // A capture right after a resize uses the layout that has not settled yet.
         if (resized) view.MainViewport.Size = new(640, 360);
